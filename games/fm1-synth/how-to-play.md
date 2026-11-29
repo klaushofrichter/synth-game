@@ -9,7 +9,7 @@ community's firmwares on it.
 - **Device to start with** picks the FM-1 or the SMK-37; switch any time during the game.
 - **Firmware…** on the board, or your phone's list, switches firmware. Each is downloaded from its author's site, so
   the table needs the internet.
-- **☆** stars a firmware (shown first), **👎** unlikes one (last, greyed). The table keeps both.
+- **☆** stars a firmware (shown first), **↓** puts it last (greyed). The table keeps both.
 - **Finish** on your phone ends the session (it asks first).
 
 ## Playing
@@ -32,12 +32,18 @@ device on its first firmware; pick another from its list. Your phone has the sam
 Tap the **☆** on a firmware, in the board's **Firmware…** window or in your phone's list, to star it; tap the **★**
 again to take the star away. The next time the list opens, starred firmwares come first, the newest star at the top.
 
-Tap the **👎** beside the star to unlike a firmware you would rather not see: it turns grey and, the next time the
-list opens, sits at the end. It can still be played. Tap the 👎 again to take the unlike off, and the firmware is back
-in its usual place. A firmware has a star or an unlike, not both: giving one takes the other off.
+Tap the **↓** beside the star to give a firmware you would rather not see a down arrow: the arrow turns red, the
+firmware grey, and the next time the list opens it sits at the end. It can still be played. Tap the red ↓ again to
+take it off, and the firmware is back in its usual place. A firmware has a star or a down arrow, not both: giving one
+takes the other off.
 
-Stars and unlikes are kept by the table, so they are there for the next game, whoever plays and with whichever
-phone. (Stars an earlier version kept in your phone's browser move to the table the first time you play.) On a table
+The firmware that plays has its own ☆ and ↓ on the board, right of its name at the top. It keeps playing; the list
+shows the change the next time you open **Firmware…**.
+
+Stars and down arrows are kept by the table, so they are there for the next game, whoever plays and with whichever
+phone. They stay when a firmware leaves the list and are back with it if it returns, also with a new version. To keep
+them elsewhere, or take them to another table, tap **Save** in the board's **Firmware…** window: the board saves them
+to a file. **Load** reads such a file and puts its stars and down arrows in place of the table's. (Stars an earlier version kept in your phone's browser move to the table the first time you play.) On a table
 with an older Game Table they stay in your phone's browser, as before.
 
 ## Settings on the board
