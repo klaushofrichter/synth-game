@@ -226,3 +226,18 @@ Records are history: an older record is not edited when a newer one changes it. 
   *Check:* `tests/ui.test.ts` ("rates the playing firmware in the bar…", "keeps the ratings of firmwares the list no
   longer has", "saves the ratings to a file and loads them back…"), `tests/fm1-synth.test.ts` ("puts a loaded file's
   ratings in place…", "keeps at most 400 stars…").
+- **E-027 · 2026-11-29 · Klaus** — **Timeouts on every job and on the long steps.** "Timeouts on the tests": a hung
+  job now fails in reasonable time instead of running for GitHub's default six hours. Every job in
+  `.github/workflows/` has a `timeout-minutes` of about 2–3 times its longest successful run, rounded up, at least 10
+  minutes; test suites, soaks, browser checks, browser installs and builds have a step limit of about 2–3 times their
+  longest, at least 5 minutes. Measured from up to the last 50 successful runs of each workflow (GitHub's API: job and step
+  times, the wait for a runner not counted, as GitHub does not count it either). The emulator's limit allows for a
+  cold Rust cache (a full release build), which none of the measured runs had.
+
+  | Job | Longest run (min) | Job limit (min) | Long steps: longest → limit (min) |
+  | --- | --- | --- | --- |
+  | test | 0.4 | 10 | npm test → 5 |
+  | e2e | 4.8 | 15 | run-all.sh 0.2 → 10 (it downloads firmwares); Playwright install 4.1 → 10 |
+  | emulator | 1.6 | 20 | cargo test 1.2 → 15 |
+  | codeql-scan | 1.6 | 15 | analyze 0.9 → 10 |
+  | codeql | 0.1 | 10 |  |
