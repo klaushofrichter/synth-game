@@ -6,7 +6,19 @@
 .fs-bar { position: absolute; left: 40px; right: 40px; top: 16px; height: 68px; display: flex; align-items: center;
   justify-content: space-between; gap: 24px; }
 .fs-now { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.fs-name { font-family: var(--display); font-size: 30px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1150px; }
+.fs-name { font-family: var(--display); font-size: 30px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1030px; }
+/* the playing firmware's star and down arrow, right of its name (E-026): it keeps playing; the list takes the change
+   the next time it opens */
+.fs-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fs-rate { display: flex; flex: none; gap: 2px; margin: -8px 0; }
+.fs-rate[hidden] { display: none; }
+.fs-rate button { width: 52px; height: 48px; padding: 0; border: 0; border-radius: 10px; background: transparent; line-height: 1;
+  color: var(--ink-soft); cursor: pointer; touch-action: manipulation; }
+.fs-rate button:hover { background: transparent; border: 0; }
+.fs-rate-star { font-size: 32px; }
+.fs-rate-star.starred { color: var(--brass, #c8962f); }
+.fs-rate-unlike { font-size: 32px; font-weight: 700; opacity: 0.5; }
+.fs-rate-unlike.on { color: #e5484d; opacity: 1; }
 .fs-line { display: flex; gap: 18px; align-items: baseline; font-size: 19px; color: var(--ink-soft); white-space: nowrap; max-width: 1150px; }
 .fs-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* how the emulator keeps up on this computer (E-018): red when it falls to real time or below */
@@ -46,6 +58,10 @@
 .fs-sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 24px 30px 18px; gap: 20px; }
 .fs-sheet-title { font-family: var(--display); font-size: 36px; color: var(--ink); }
 .fs-sheet-sub { font-size: 20px; margin-top: 4px; }
+/* Save and Load (E-026): the window's other buttons, narrower than the bar's; what a save or a load did, below the hint */
+.fs-sheet-btns { display: flex; flex: none; gap: 12px; }
+.fs-sheet-btns .fs-btn { min-width: 0; }
+.fs-file-note { font-size: 18px; margin-top: 4px; color: var(--ink); }
 .fs-sheet-head > div:first-child { flex: 1; min-width: 0; }
 /* FM-1 | SMK-37: which device's firmwares the picker lists; two buttons, each in the platform's green (E-019) */
 .fs-tabs { display: flex; flex: none; gap: 12px; }
@@ -76,13 +92,15 @@
   background: transparent; color: var(--ink-soft); font-size: 34px; line-height: 1; cursor: pointer; touch-action: manipulation; }
 .fs-star:hover { background: transparent; border: 0; }
 .fs-star.starred { color: var(--brass, #c8962f); }
-/* an unlike: beside the star, as large a target; pale until it is on. The version moved to the author's line to make
-   room for it (the head scrolled the list sideways with both buttons and a version). An unliked firmware's card is greyed and comes
-   last in the list, until the unlike is taken off (E-020); its two buttons stay clear. */
+/* an unlike, the down arrow: beside the star, as large a target; pale until it is on, then red (E-026). The version
+   moved to the author's line to make room for it (the head scrolled the list sideways with both buttons and a version).
+   An unliked firmware's card is greyed and comes last in the list, until the unlike is taken off (E-020); its two
+   buttons stay clear. */
 .fs-unlike { flex: none; width: 56px; height: 56px; margin: -12px -4px -16px auto; padding: 0; border: 0; border-radius: 12px;
-  background: transparent; font-size: 26px; line-height: 1; filter: grayscale(1); opacity: 0.35; }
+  background: transparent; color: var(--ink-soft); font-size: 34px; font-weight: 700; line-height: 1; opacity: 0.5;
+  cursor: pointer; touch-action: manipulation; }
 .fs-unlike:hover { background: transparent; border: 0; }
-.fs-unlike.on { filter: none; opacity: 1; }
+.fs-unlike.on { color: #e5484d; opacity: 1; }
 .fs-card.unliked > :not(.fs-card-head), .fs-card.unliked .fs-card-head > :not(button) { opacity: 0.4; }
 .fs-card.unliked { border-style: dotted; }
 .fs-card-by { font-size: 16px; margin: 2px 0 8px; }

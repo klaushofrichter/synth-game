@@ -59,6 +59,33 @@ export function settings({ info, setPrefs }, board = null) {
   ];
 }
 
+/**
+ * A firmware's two ratings as buttons, `prefix-star` and `prefix-unlike`: the star (first in the list) and the down
+ * arrow (last, greyed; the intent and the table's key are still "unlike", E-020), red when it is on (E-026).
+ */
+function rateButtons(prefix, on, down) {
+  return `<button type="button" class="${prefix}-unlike ${down ? "on" : ""}" aria-pressed="${down}" aria-label="${down ? "Take the down arrow off" : "Down arrow: show it last"}">↓</button>
+          <button type="button" class="${prefix}-star ${on ? "starred" : ""}" aria-pressed="${on}" aria-label="${on ? "Remove the star" : "Star it"}">${on ? "★" : "☆"}</button>`;
+}
+
+/** A saved ratings file (Save): { favorites, unliked } per device, or null when it is not one. */
+export function parseRatings(v) {
+  const src = v && typeof v === "object" && !Array.isArray(v) ? (v.favorites || v.unliked ? v : v.data) : null;
+  if (!src || typeof src !== "object" || (!src.favorites && !src.unliked)) return null;
+  // as the rules keep them (rules.ts, "ratings"): firmware ids only, each once, a starred one not also down
+  const ok = (lists) => Object.fromEntries(Object.entries(cleanLists(lists)).map(([d, ids]) => [d, [...new Set(ids.filter((id) => FIRMWARE_ID.test(id)))]]));
+  const favorites = ok(src.favorites), unliked = ok(src.unliked);
+  for (const d of DEVICES) unliked[d.id] = unliked[d.id].filter((id) => !favorites[d.id].includes(id));
+  return { favorites, unliked };
+}
+const FIRMWARE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/; // (as the rules' ID)
+
+const ratingsText = ({ favorites, unliked }) => {
+  const n = (lists) => DEVICES.reduce((a, d) => a + lists[d.id].length, 0);
+  const stars = n(favorites), downs = n(unliked);
+  return `${stars} ${stars === 1 ? "star" : "stars"} and ${downs} down ${downs === 1 ? "arrow" : "arrows"}`;
+};
+
 export function mount(root, ctx) {
   useStyles(`/games/${ID}/board.css`);
   if (!emuVersion)
@@ -69,7 +96,7 @@ export function mount(root, ctx) {
   const box = html(`<div class="fs-root">
     <div class="fs-game">
       <div class="fs-bar">
-        <div class="fs-now"><span class="fs-dot"></span><div><div class="fs-name"></div><div class="fs-line"><span class="fs-status"></span><span class="fs-perf" hidden></span></div></div></div>
+        <div class="fs-now"><span class="fs-dot"></span><div><div class="fs-title"><div class="fs-name"></div><div class="fs-rate" hidden>${rateButtons("fs-rate", false, false)}</div></div><div class="fs-line"><span class="fs-status"></span><span class="fs-perf" hidden></span></div></div></div>
         <div class="fs-actions">
           <button class="fs-btn fs-restart" type="button">Restart</button>
           <button class="fs-btn fs-pick primary" type="button">Firmware…</button>
@@ -80,9 +107,12 @@ export function mount(root, ctx) {
         <div class="fs-away" hidden></div></div>
       <div class="fs-picker" hidden>
         <div class="fs-sheet">
-          <div class="fs-sheet-head"><div><div class="fs-sheet-title"></div><div class="fs-sheet-sub muted">Tap one to play it. It is downloaded from its author's site. Starred ones come first, kept on your phone.</div></div>
+          <div class="fs-sheet-head"><div><div class="fs-sheet-title"></div><div class="fs-sheet-sub muted">Tap one to play it. It is downloaded from its author's site. Starred ones come first, the ones with a down arrow last.</div><div class="fs-file-note muted" hidden></div></div>
             <div class="fs-tabs" role="tablist">${DEVICES.map((d) => `<button class="fs-tab" type="button" role="tab" data-device="${d.id}">${d.name}</button>`).join("")}</div>
-            <button class="fs-btn fs-close" type="button" aria-label="Close">Close</button></div>
+            <div class="fs-sheet-btns"><button class="fs-btn fs-save" type="button" title="Save the stars and down arrows to a file">Save</button>
+              <button class="fs-btn fs-load" type="button" title="Load the stars and down arrows from a saved file">Load</button>
+              <button class="fs-btn fs-close" type="button" aria-label="Close">Close</button></div>
+            <input class="fs-file" type="file" accept=".json,application/json" hidden></div>
           <div class="fs-body"><div class="fs-list"></div><div class="fs-scroll" hidden><div class="fs-thumb"></div></div></div>
         </div>
       </div>
@@ -276,9 +306,7 @@ export function mount(root, ctx) {
         const gone = unavailable.has(`${device}/${f.id}`);
         const down = downs.has(f.id);
         return `<div role="button" class="fs-card ${here && view?.firmware === f.id ? "on" : ""} ${gone ? "gone" : ""} ${down ? "unliked" : ""}" data-id="${esc(f.id)}">
-        <div class="fs-card-head"><b>${esc(f.name)}</b>
-          <button type="button" class="fs-unlike ${down ? "on" : ""}" aria-pressed="${down}" aria-label="${down ? "Take the unlike off" : "Unlike it"}">👎</button>
-          <button type="button" class="fs-star ${on ? "starred" : ""}" aria-pressed="${on}" aria-label="${on ? "Remove the star" : "Star it"}">${on ? "★" : "☆"}</button></div>
+        <div class="fs-card-head"><b>${esc(f.name)}</b>${rateButtons("fs", on, down)}</div>
         <div class="fs-card-by muted">${esc([f.author, f.version].filter(Boolean).join(" · "))}</div>
         <div class="fs-card-about">${gone ? "Can't be downloaded right now. Tap to try again." : esc(f.about ?? "")}</div></div>`;
       })
@@ -298,6 +326,7 @@ export function mount(root, ctx) {
   async function openPicker() {
     if (!plays()) return;
     showDevice(view.device);
+    fileNote("");
     picker.hidden = false;
     await renderPicker();
     picker.querySelector(".fs-card.on")?.scrollIntoView({ block: "center" });
@@ -395,6 +424,53 @@ export function mount(root, ctx) {
     }
     await ctx.act(playerSeat(), "firmware", { id: f.id, name: f.name, device });
   });
+  // The star and the down arrow in the bar rate the firmware that plays; it keeps playing, and the window's list takes
+  // the change the next time it opens (E-026).
+  $(".fs-rate").addEventListener("click", (e) => {
+    const b = e.target.closest(".fs-rate-star, .fs-rate-unlike");
+    if (!b || !view?.firmware || view.done) return;
+    ctx.act(playerSeat(), b.classList.contains("fs-rate-star") ? "star" : "unlike", { device: view.device, id: view.firmware, on: b.getAttribute("aria-pressed") !== "true" });
+  });
+  // Save and Load: the table's stars and down arrows as a file, and back (E-026). Load replaces them with the file's.
+  const fileNote = (text) => {
+    const n = $(".fs-file-note");
+    n.textContent = text;
+    n.hidden = !text;
+  };
+  $(".fs-save").addEventListener("click", () => {
+    if (!view) return;
+    const data = { game: ID, ratings: 1, saved: new Date().toISOString(), favorites: cleanLists(view.favorites), unliked: cleanLists(view.unliked) };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+    a.download = `fm1-synth-ratings-${data.saved.slice(0, 10)}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    fileNote(`Saved ${ratingsText(data)} to ${a.download}.`);
+  });
+  const file = $(".fs-file");
+  $(".fs-load").addEventListener("click", () => {
+    if (!view || view.done) return;
+    file.value = "";
+    file.click();
+  });
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    if (!f || !view || view.done) return;
+    let data;
+    try {
+      data = parseRatings(JSON.parse(await f.text()));
+    } catch {
+      data = null;
+    }
+    if (!data) return fileNote(`${f.name} is not a file of saved ratings.`);
+    const r = await ctx.act(playerSeat(), "ratings", { list: data.favorites, unliked: data.unliked });
+    if (!r?.ok) return fileNote(`${f.name} could not be loaded${r?.reason ? `: ${r.reason}` : ""}.`);
+    pickerOrder = null; // (the list in the file's order at once)
+    fileNote(`Loaded ${ratingsText(data)} from ${f.name}.`);
+    renderPicker();
+  });
   /** Restart: the firmware again, or, when none could be chosen yet (no list), the device's first again. */
   function restart() {
     if (!view || view.done) return;
@@ -435,6 +511,12 @@ export function mount(root, ctx) {
       $(".fs-dot").dataset.state = v.done ? "idle" : v.status.state;
       if (v.done || v.status.state !== "running") perf.hidden = true;
       $(".fs-actions").hidden = !local || v.done;
+      const rate = $(".fs-rate");
+      rate.hidden = !local || v.done || !v.firmware;
+      if (!rate.hidden) {
+        const html = rateButtons("fs-rate", !!v.favorites?.[v.device]?.includes(v.firmware), !!v.unliked?.[v.device]?.includes(v.firmware));
+        if (rate.innerHTML !== html) rate.innerHTML = html;
+      }
       const away = $(".fs-away");
       frame.hidden = !local;
       away.hidden = local;

@@ -45,8 +45,10 @@ const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const DEVICE_NAME: Record<Device, string> = { fm1: "FM-1", smk37: "SMK-37" };
 const DEVICES = Object.keys(DEVICE_NAME) as Device[];
 const STATES: RunState[] = ["idle", "loading", "running", "error"];
-/** At most this many stars per device (more than either catalog lists). */
-const MAX_FAVORITES = 200;
+/** At most this many stars, and as many unlikes, per device (E-026): more than either catalog lists, with room for the
+ * ids of firmwares a catalog no longer has (they are kept, should they come back). Both devices' lists of 48-character
+ * ids stay under the 48 KB the table keeps an entry. */
+const MAX_FAVORITES = 400;
 const noFavorites = () => Object.fromEntries(DEVICES.map((d) => [d, []])) as unknown as Record<Device, string[]>;
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max) : "");
 
@@ -106,6 +108,7 @@ function describeStep(step: StepInfo<State>): StepDescription | null {
     const [on, off] = name === "star" ? ["stars", "unstars"] : ["unlikes", "takes the unlike off"];
     return { text: `${p.on ? on : off} ${p.id}` };
   }
+  if (name === "ratings" && step.accepted) return { text: "loads the stars and down arrows from a file" };
   if (name === "finish") return { text: "is done playing" };
   return null;
 }
@@ -201,6 +204,21 @@ export default defineGame<State>({
         const next = { ...state, favorites, unliked, favSynced: true, shared: state.shared || tables };
         if (JSON.stringify([next.favorites, next.unliked, next.shared]) === JSON.stringify([state.favorites, state.unliked, state.shared]) && state.favSynced) return { state };
         return { state: next };
+      }
+      case "ratings": {
+        // The stars and unlikes from a saved file (the board's Load, E-026): they replace the game's, and the board
+        // writes them to the table. Ids the catalogs do not have (now) are kept; a firmware starred in the file is not
+        // also unliked.
+        const ids = (v: unknown) => (Array.isArray(v) ? [...new Set((v as unknown[]).filter((x): x is string => typeof x === "string" && ID.test(x)))] : []);
+        const sent = (p.list ?? {}) as Record<string, unknown>;
+        const sentDown = (p.unliked ?? {}) as Record<string, unknown>;
+        const favorites = noFavorites();
+        const unliked = noFavorites();
+        for (const d of DEVICES) {
+          favorites[d] = ids(sent[d]).slice(0, MAX_FAVORITES);
+          unliked[d] = ids(sentDown[d]).filter((id) => !favorites[d].includes(id)).slice(-MAX_FAVORITES);
+        }
+        return { state: { ...state, favorites, unliked, favSynced: true } };
       }
       case "finish":
         return { state: { ...state, done: true, endedAt: ctx.now() }, events: [{ name: "finished" }] };
