@@ -204,3 +204,25 @@ Records are history: an older record is not edited when a newer one changes it. 
   firmware*); the module's export still gives the volume and the emulated clock before the game is on the table. The
   file-level `live` goes. A table with a games-service from before D-326 shows only the volume and the clock during
   the game. Check: `scripts/e2e/fm1_synth.py` (the settings window during the game).
+- **E-026 · 2026-11-29 · Klaus** — **The unlike is a down arrow, the playing firmware is rated in the bar, and the
+  ratings go to a file and back.** "Instead of a Thumbs down I want an arrow down … red when selected"; "the star
+  and arrow down should be shown on the board when the firmware is selected, to the right of the title"; "make sure
+  that the ratings system can gracefully handle changes in the firmware list"; "a save and load button on the window
+  with the firmware list".
+  - **↓ replaces 👎**, on the board's cards and the phone's rows: pale when off, red when on. What it does is
+    unchanged (E-020): the firmware is greyed and comes last. The intent and the table's key stay `unlike` /
+    `unliked`, so the ratings a table already keeps stay.
+  - **The bar has ☆ and ↓ for the firmware that plays**, right of its name, on the board that plays. The firmware
+    keeps playing; the window's list takes the new order the next time it opens, as for a star given in the list.
+  - **Save and Load in the firmware window.** Save downloads `fm1-synth-ratings-<date>.json` (`{ game, ratings: 1,
+    saved, favorites, unliked }`, per device); Load reads such a file and its lists **replace** the game's (the
+    intent `ratings`), which the board then writes to the table. The platform's *Advanced › Game data* still exports
+    and imports everything the game keeps; this is the ratings alone, from the window where they are used.
+  - **A changing catalog:** ratings are kept by firmware id, which stays when a firmware gets a new version. An id
+    the catalog no longer has is kept (only not shown) and is back in place if the firmware returns; a new firmware
+    simply has no rating. The limit per device goes from 200 to **400** stars and as many down arrows: the FM-1's
+    catalog nears 350 with the Hub's next refresh, and ids of retired firmwares stay. Both devices' lists of the
+    longest ids fit the 48 KB the table keeps an entry. A firmware the Hub renames (a new id) starts unrated.
+  *Check:* `tests/ui.test.ts` ("rates the playing firmware in the bar…", "keeps the ratings of firmwares the list no
+  longer has", "saves the ratings to a file and loads them back…"), `tests/fm1-synth.test.ts` ("puts a loaded file's
+  ratings in place…", "keeps at most 400 stars…").

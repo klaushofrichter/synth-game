@@ -40,7 +40,7 @@ export function mount(root, ctx) {
     <div class="card fd-now"><div class="eyebrow fd-dev"></div><div class="fd-name"></div>
       <div class="fd-status"><span class="fd-dot"></span><span class="fd-text"></span></div></div>
     <div class="fd-devices">${DEVICES.map((d) => `<button type="button" class="fd-dev-btn" data-device="${d.id}">${d.name}</button>`).join("")}</div>
-    <div class="fd-hint muted">Play the synth on the board. Pick another firmware here or on the board. Starred ones come first, unliked ones last.</div>
+    <div class="fd-hint muted">Play the synth on the board. Pick another firmware here or on the board. Starred ones come first, the ones with a down arrow last.</div>
     <div class="fd-list"></div>
     <button type="button" class="fd-finish">Finish</button>
     <div class="fd-confirm" hidden><div class="fd-confirm-text">End the session? It can't be continued; the board offers Play again.</div>
@@ -100,8 +100,8 @@ export function mount(root, ctx) {
         ${dis}><b>${esc(f.name)}</b><span>${esc(f.author ?? "")}</span></button>
         <button type="button" class="fd-star ${on ? "starred" : ""}" data-id="${esc(f.id)}" aria-pressed="${on}" aria-label="${on ? "Remove the star" : "Star it"}"
         ${dis}>${on ? "★" : "☆"}</button>
-        <button type="button" class="fd-unlike ${down ? "on" : ""}" data-id="${esc(f.id)}" aria-pressed="${down}" aria-label="${down ? "Take the unlike off" : "Unlike it"}"
-        ${dis}>👎</button></div>`;
+        <button type="button" class="fd-unlike ${down ? "on" : ""}" data-id="${esc(f.id)}" aria-pressed="${down}" aria-label="${down ? "Take the down arrow off" : "Down arrow: show it last"}"
+        ${dis}>↓</button></div>`;
       })
       .join("");
     if (html !== rows) $(".fd-list").innerHTML = rows = html;

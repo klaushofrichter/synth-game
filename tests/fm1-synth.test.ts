@@ -116,6 +116,16 @@ describe("FM-1 Synth", () => {
     expect(replaysExactly(game, rt)).toBe(true);
   });
 
+  it("puts a loaded file's ratings in place of the game's (E-026)", () => {
+    const { rt } = start(game, 1, {}, 1, one());
+    rt.submit(0, { name: "star", payload: { device: "fm1", id: "amb", on: true } }, "board");
+    const r = rt.submit(0, { name: "ratings", payload: { list: { fm1: ["zap", "zap", "../x", 3], smk37: ["erik37"] }, unliked: { fm1: ["zap", "meh"], tr808: ["x"] } } }, "board");
+    expect(r).toEqual({ ok: true });
+    expect(rt.boardView()).toMatchObject({ favorites: { fm1: ["zap"], smk37: ["erik37"] }, unliked: { fm1: ["meh"], smk37: [] }, favSynced: true });
+    rt.submit(0, { name: "ratings", payload: {} }, "board"); // an empty file: no ratings
+    expect(rt.boardView()).toMatchObject({ favorites: { fm1: [], smk37: [] }, unliked: { fm1: [], smk37: [] } });
+  });
+
   it("unlikes firmwares newest last; a firmware is starred or unliked, never both (E-020)", () => {
     const { rt } = start(game, 1, {}, 1, one());
     const mark = (name: "star" | "unlike", id: string, on: boolean, by = "board") => rt.submit(0, { name, payload: { device: "fm1", id, on } }, by as any);
@@ -294,16 +304,19 @@ describe("the rules' edges", () => {
     expect(over.table).toEqual({ columns: ["Player", "Firmwares", "Minutes"], rows: [["Ann", 0, 0]] });
   });
 
-  it("keeps at most 200 stars per device, the newest", () => {
+  it("keeps at most 400 stars per device, the newest, and both devices' lists fit one entry of the table (E-026)", () => {
     const { rt } = start(game, 1, {}, 1, one());
-    const many = Array.from({ length: 250 }, (_, i) => `f${i}`);
+    const many = Array.from({ length: 450 }, (_, i) => `f${i}`);
     rt.submit(0, { name: "favorites", payload: { list: { fm1: many } } }, "human");
-    expect((rt.boardView() as any).favorites.fm1).toEqual(many.slice(0, 200));
+    expect((rt.boardView() as any).favorites.fm1).toEqual(many.slice(0, 400));
     rt.submit(0, { name: "star", payload: { device: "fm1", id: "new", on: true } }, "board");
     const fm1 = (rt.boardView() as any).favorites.fm1;
-    expect(fm1).toHaveLength(200);
+    expect(fm1).toHaveLength(400);
     expect(fm1[0]).toBe("new");
-    expect(fm1.at(-1)).toBe("f198");
+    expect(fm1.at(-1)).toBe("f398");
+    // the longest ids an id may have, for both devices: under the 48 KB the table keeps an entry (games-service D-302)
+    const longest = (d: string) => Array.from({ length: 400 }, (_, i) => `${d}${i}`.padEnd(48, "x"));
+    expect(JSON.stringify({ fm1: longest("a"), smk37: longest("b") }).length).toBeLessThan(48 * 1024);
     // a star off for one not starred changes nothing
     expect(rt.submit(0, { name: "star", payload: { device: "smk37", id: "x", on: false } }, "board")).toEqual({ ok: true });
   });

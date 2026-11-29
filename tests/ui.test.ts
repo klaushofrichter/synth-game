@@ -294,6 +294,85 @@ describe("the board", () => {
     expect(t.$$(".fs-card").map((c) => c.dataset.id)).toEqual(["alpha", "gamma", "beta"]);
   });
 
+  it("rates the playing firmware in the bar: it keeps playing, the list takes the change when it opens (E-026)", async () => {
+    const store = memoryStore();
+    const t = await table({ store });
+    await until(() => t.state().shared && synth()?.plays.length);
+    const rate = t.$(".fs-rate");
+    expect(rate.hidden).toBe(false);
+    expect(t.$(".fs-rate-unlike").textContent).toBe("↓");
+    t.$(".fs-rate-unlike").click();
+    await until(() => t.$(".fs-rate-unlike.on"));
+    expect(t.state()).toMatchObject({ firmware: "alpha", unliked: { fm1: ["alpha"] } });
+    await until(() => (store.data.get("unliked") as any)?.fm1[0] === "alpha");
+    expect(synth().plays).toEqual([{ id: "alpha", mhz: 100 }]); // (still the same firmware, not booted again)
+    t.$(".fs-pick").click();
+    await until(() => t.$$(".fs-card").length === 3);
+    expect(t.$$(".fs-card").map((c) => c.dataset.id)).toEqual(["beta", "gamma", "alpha"]);
+    expect(t.$(".fs-card[data-id=alpha] .fs-unlike.on")).toBeTruthy();
+    t.$(".fs-close").click();
+    // a star in the bar takes the down arrow off; opened again, the firmware is first
+    t.$(".fs-rate-star").click();
+    await until(() => t.$(".fs-rate-star.starred"));
+    expect(t.$(".fs-rate-unlike.on")).toBeNull();
+    t.$(".fs-pick").click();
+    await until(() => t.$$(".fs-card")[0]?.dataset.id === "alpha");
+    expect(t.state()).toMatchObject({ favorites: { fm1: ["alpha"] }, unliked: { fm1: [] } });
+  });
+
+  it("keeps the ratings of firmwares the list no longer has (E-026)", async () => {
+    const store = memoryStore({ favorites: { fm1: ["retired", "gamma"], smk37: [] }, unliked: { fm1: ["old", "beta"] } });
+    const t = await table({ store });
+    await until(() => t.state().shared);
+    t.$(".fs-pick").click();
+    await until(() => t.$$(".fs-card").length === 3);
+    expect(t.$$(".fs-card").map((c) => c.dataset.id)).toEqual(["gamma", "alpha", "beta"]);
+    // a new rating keeps the ones for firmwares not in the list
+    t.$(".fs-card[data-id=alpha] .fs-star").click();
+    await until(() => (store.data.get("favorites") as any).fm1.length === 3);
+    expect(store.data.get("favorites")).toEqual({ fm1: ["alpha", "retired", "gamma"], smk37: [] });
+    expect(store.data.get("unliked")).toEqual({ fm1: ["old", "beta"] }); // (unchanged, so not written again)
+  });
+
+  it("saves the ratings to a file and loads them back in their place (E-026)", async () => {
+    const store = memoryStore({ favorites: { fm1: ["gamma"], smk37: ["tau"] }, unliked: { fm1: ["alpha"] } });
+    const t = await table({ store });
+    await until(() => t.state().shared);
+    t.$(".fs-pick").click();
+    await until(() => t.$$(".fs-card").length === 3);
+    // Save: a download of the lists
+    let saved: any = null;
+    const click = vi.spyOn((page as any).HTMLAnchorElement.prototype, "click").mockImplementation(function (this: any) {
+      saved = { name: this.download, href: this.href };
+    });
+    t.$(".fs-save").click();
+    click.mockRestore();
+    expect(saved.name).toMatch(/^fm1-synth-ratings-\d{4}-\d{2}-\d{2}\.json$/);
+    const { resolveObjectURL } = await import("node:buffer");
+    const file = JSON.parse(await resolveObjectURL(saved.href)!.text());
+    expect(file).toMatchObject({ game: "fm1-synth", ratings: 1, favorites: { fm1: ["gamma"], smk37: ["tau"] }, unliked: { fm1: ["alpha"], smk37: [] } });
+    expect(t.$(".fs-file-note").textContent).toBe(`Saved 2 stars and 1 down arrow to ${saved.name}.`);
+    // Load: a file's lists replace the table's, also for firmwares the list does not have
+    const load = async (name: string, text: string) => {
+      const input = t.$(".fs-file");
+      Object.defineProperty(input, "files", { configurable: true, value: [{ name, text: async () => text }] });
+      input.dispatchEvent(new (page as any).Event("change"));
+      await until(() => t.$(".fs-file-note").textContent.includes(name));
+    };
+    await load("other.json", JSON.stringify({ ...file, favorites: { fm1: ["beta", "gone-one", "../x"] }, unliked: { fm1: ["beta", "gamma"], smk37: ["sigma"] } }));
+    expect(t.$(".fs-file-note").textContent).toBe("Loaded 2 stars and 2 down arrows from other.json.");
+    expect(t.state()).toMatchObject({ favorites: { fm1: ["beta", "gone-one"], smk37: [] }, unliked: { fm1: ["gamma"], smk37: ["sigma"] } });
+    await until(() => (store.data.get("unliked") as any).smk37.length === 1);
+    expect(store.data.get("favorites")).toEqual({ fm1: ["beta", "gone-one"], smk37: [] });
+    await until(() => t.$$(".fs-card")[0]?.dataset.id === "beta");
+    expect(t.$$(".fs-card").map((c) => c.dataset.id)).toEqual(["beta", "alpha", "gamma"]);
+    // not a ratings file: nothing changes
+    await load("notes.json", "[1, 2]");
+    expect(t.$(".fs-file-note").textContent).toBe("notes.json is not a file of saved ratings.");
+    await load("broken.json", "{");
+    expect(t.state().favorites.fm1).toEqual(["beta", "gone-one"]);
+  });
+
   it("never takes a table it could not ask for one without stars, and tries a refused write again (E-022)", async () => {
     const store = memoryStore({ favorites: { fm1: ["gamma"], smk37: [] } });
     const get = store.get;
