@@ -94,7 +94,7 @@ const clockOf = (v) => { const c = Number(v); return Number.isInteger(c) && c >=
 // A firmware runs at its package's catalog minimum when that is above the picked clock;
 // the pick stays apart so the next firmware runs at it again.
 let pickedMhz = clockOf(params.get("mhz")) ?? clockOf(stored("fm1.mhz")) ?? 100;
-let mhz = pickedMhz;
+let mhz = pickedMhz, floorMhz = 0;
 // the audio buffer: "interactive" (small: keys answer quickly) unless this device needed a larger
 // one ("playback", offered when the sound drops out with time to spare; ?latency= overrides)
 // (an AudioContext refuses any other word)
@@ -124,6 +124,8 @@ const wasm = await needed("the emulator", async () => loaded(await fetch("fm1_we
 const ui = (await needed("the emulator", () => WebAssembly.instantiate(wasm, { env: { fm1_jit_compile: () => 0 } }))).instance.exports;
 // the panel drawn: 0 the FM-1's, 1 the SMK-37's (setBoard; the canvas takes its size)
 let W = 0, H = 0, board = -1;
+// the 3D view when it shows (panel3d.js), and what follows a change of board (set below)
+let view3d = null, boardChanged = null;
 // --above: what sits over the panel in the player (its title, the screen's controls, a warning)
 // when the player is scrolled to the top of the window, as by the Play link. From the player, not
 // the page's top: the opening and the header above the player scroll away. The big screen does
@@ -168,6 +170,7 @@ function setBoard(b) {
   document.documentElement.dataset.board = b ? "smk37" : "fm1";
   down.fill(0);
   encClicks.fill(0);
+  boardChanged?.();
 }
 setBoard(DEV.board);
 
@@ -433,6 +436,9 @@ function showFirmware() {
     parts.push(" Running ", p, ".");
   }
   about.replaceChildren(...parts);
+  for (const o of mhzSel.options) o.disabled = Number(o.value) < floorMhz;
+  mhzSel.title = !floorMhz ? "" : `This firmware needs at least ${floorMhz} MHz` +
+    (mhz > pickedMhz ? `; ${pickedMhz} MHz stays picked for the others` : "");
   const q = new URLSearchParams(location.search);
   q.set("fw", fw.id);
   q.set("mhz", pickedMhz);
@@ -448,7 +454,7 @@ showFirmware();
 fwSel.addEventListener("change", () => {
   fw = byId.get(fwSel.value) || localFw;
   endTryOut();
-  loadedUrl = null;
+  loadedUrl = null; floorMhz = 0;
   if (!EMBED && !fw.link) store(DEV.key + "fw", fw.id);   // a link is not kept: the next visit has the last pick
   showFirmware();
   fwSel.blur();                 // back to playing from the keyboard
@@ -473,7 +479,7 @@ async function openLocal(file) {
     fw = mv;
     fwSel.value = mv.id;
     if (!EMBED) store(DEV.key + "fw", mv.id);
-    loadedUrl = null;
+    loadedUrl = null; floorMhz = 0;
     showFirmware();
     if (node) boot();
     else status.textContent = `${file.name} ready: click Start`;
@@ -486,7 +492,7 @@ async function openLocal(file) {
   fwSel.value = "local";
   fw = localFw;
   if (!EMBED) store(DEV.key + "fw", "local");
-  loadedUrl = null;
+  loadedUrl = null; floorMhz = 0;
   showFirmware();
   if (node) boot();
   else status.textContent = `${file.name} ready: click Start`;
@@ -555,6 +561,7 @@ function showLcd() {
   const out = recolour ? lcdOut : lcdRaw;
   if (recolour) for (let i = 0; i < out.length; i++) out[i] = recolour[lcdRaw[i]];
   new Uint16Array(ui.memory.buffer, ui.panel_lcd(), 240 * 240).set(out);
+  view3d?.lcd(out);
   if (big.hidden) return;
   if (!rgba) {
     rgba = new Uint32Array(65536);         // (ImageData's bytes: R, G, B, A, little-endian)
@@ -573,6 +580,7 @@ bigBtn.addEventListener("click", () => setBig(big.hidden));
 colourSel.addEventListener("change", () => setColours(colourSel.value));
 
 // ---------------------------------------------------------------- drawing
+let leds = null;                           // the latest LED levels (the 3D view's)
 function draw() {
   const mem = () => ui.memory.buffer;
   if (frame) {
@@ -583,6 +591,7 @@ function draw() {
       showLcd();
     }
     new Float32Array(mem(), ui.panel_leds(), 41).set(frame.leds);
+    leds = frame.leds;
     if (frame.pads) for (let p = 0; p < 16; p++) ui.panel_set(5, p, frame.pads[p]);
   }
   for (let i = 0; i < 64; i++) ui.panel_set(0, i, down[i]);
@@ -593,6 +602,11 @@ function draw() {
     if (turning[i]) turning[i]--;
   }
   if (board === 1) for (let i = 0; i < 23; i++) ui.panel_set(4, i, analog[i]);
+  if (view3d) {
+    view3d.draw({ down, leds, encClicks, pot });
+    requestAnimationFrame(draw);
+    return;
+  }
   const p = ui.panel_draw();
   const img = new ImageData(new Uint8ClampedArray(mem(), p, W * H * 4), W, H);
   ctx.putImageData(img, 0, 0);
@@ -638,35 +652,39 @@ const at = (e) => {
   const r = canvas.getBoundingClientRect();
   return [(e.clientX - r.left) * (W / r.width), (e.clientY - r.top) * (H / r.height)];
 };
+// what is under the pointer (panel_hit's numbers), and its height for a knob's drag: on the flat
+// panel in its pixels, in the 3D view in the page's
+const hitOf = (e) => (view3d ? view3d.hit(e.clientX, e.clientY) : ui.panel_hit(...at(e)));
+const yOf = (e) => (view3d ? e.clientY : at(e)[1]);
 const holds = new Uint8Array(64);          // pointers holding each key / button
 function press(id) { if (holds[id]++ === 0) setKey(id, true); }
 function unpress(id) { if (holds[id] && --holds[id] === 0) setKey(id, false); }
 const pointers = new Map();                // pointerId -> { grab, lastY, acc, held }
-canvas.addEventListener("pointerdown", (e) => {
-  const [x, y] = at(e);
-  const p = { grab: ui.panel_hit(x, y), lastY: y, acc: 0, held: -1 };
+function onDown(e) {
+  const y = yOf(e);
+  const p = { grab: hitOf(e), lastY: y, acc: 0, held: -1 };
   pointers.set(e.pointerId, p);
-  canvas.setPointerCapture(e.pointerId);
+  e.currentTarget.setPointerCapture(e.pointerId);
   if (p.grab >= 100 && p.grab < 200) {
     p.held = p.grab - 100;
     // SMK-37: a key hit further down sounds harder
     if (board === 1 && p.held < NKEY) setVelocity(ui.panel_hit_y());
     press(p.held);
   } else if (board === 1 && p.grab >= 200) slide(p, y);
-});
+}
 // SMK-37: a pad pressed (harder the lower it is hit), a fader or a wheel dragged
 function slide(p, y) {
   if (p.grab < 300) setAnalog(p.grab - 200, 700);
   else if (p.grab < 400) setAnalog(16 + p.grab - 300, ui.panel_slide(p.grab - 300, y));
   else setAnalog(p.grab === 400 ? 20 : 21, ui.panel_slide(p.grab === 400 ? 4 : 5, y));
 }
-canvas.addEventListener("pointermove", (e) => {
+function onMove(e) {
   const p = pointers.get(e.pointerId);
   if (!p || p.grab < 0) return;
-  const [x, y] = at(e);
+  const y = yOf(e);
   const keys = board === 1 ? [0, NKEY] : [14, 41];
   if (p.grab >= 100 && p.grab < 200 && p.held >= keys[0] && p.held < keys[1]) {
-    const h = ui.panel_hit(x, y);              // glissando over the note keys
+    const h = hitOf(e);                        // glissando over the note keys
     if (h >= 100 + keys[0] && h < 100 + keys[1] && h - 100 !== p.held) {
       unpress(p.held);
       p.held = h - 100;
@@ -683,7 +701,7 @@ canvas.addEventListener("pointermove", (e) => {
     setPot(pot + (p.lastY - y) * 4);
   }
   p.lastY = y;
-});
+}
 const release = (e) => {
   const p = pointers.get(e.pointerId);
   if (!p) return;
@@ -692,13 +710,9 @@ const release = (e) => {
   if (board === 1 && p.grab === 400) setAnalog(20, PITCH_REST);                   // the pitch wheel springs back
   pointers.delete(e.pointerId);
 };
-canvas.addEventListener("pointerup", release);
-canvas.addEventListener("pointercancel", release);
-canvas.addEventListener("lostpointercapture", release);
 let wheelAcc = 0;
-canvas.addEventListener("wheel", (e) => {
-  const [x, y] = at(e);
-  const h = ui.panel_hit(x, y);
+function onWheel(e) {
+  const h = hitOf(e);
   if (board === 1 && h >= 300 && h < 304) {          // SMK-37: a fader scrolled
     e.preventDefault();
     setAnalog(16 + h - 300, analog[16 + h - 300] - e.deltaY * 2);
@@ -710,7 +724,54 @@ canvas.addEventListener("wheel", (e) => {
   wheelAcc -= e.deltaY;
   while (wheelAcc >= 40) { wheelAcc -= 40; turn(h, 1); }
   while (wheelAcc <= -40) { wheelAcc += 40; turn(h, -1); }
-}, { passive: false });
+}
+// the panel's input, on the flat panel and on the 3D view's canvas when it shows
+function listen(el) {
+  el.addEventListener("pointerdown", onDown);
+  el.addEventListener("pointermove", onMove);
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  el.addEventListener("lostpointercapture", release);
+  el.addEventListener("wheel", onWheel, { passive: false });
+}
+listen(canvas);
+
+// ---------------------------------------------------------------- the 3D view (FM-1 only)
+// The FM-1 as a 3D model (web/panel3d.js, three.js from a CDN), in place of the flat panel; the
+// flat panel again if it cannot load. Remembered for this browser.
+const btn3d = document.getElementById("view3d");
+let loading3d = null;
+async function set3d(on) {
+  on = on && board === 0;
+  btn3d.hidden = board !== 0;
+  btn3d.setAttribute("aria-pressed", String(on));
+  if (!on) { view3d?.remove(); view3d = null; return; }
+  if (view3d || loading3d) return;          // (shown, or on its way: one view only)
+  btn3d.disabled = true;
+  try {
+    loading3d = import("./panel3d.js").then(({ panel3d }) => panel3d(canvas));
+    const view = await loading3d;
+    if (btn3d.getAttribute("aria-pressed") !== "true") { view.remove(); return; }
+    view3d = view;
+    listen(view3d.canvas);
+    if (haveLcd) showLcd();
+  } catch (error) {
+    btn3d.setAttribute("aria-pressed", "false");
+    status.textContent = `3D view not loaded (${error.message}): the flat panel`;
+  } finally {
+    btn3d.disabled = false;
+    loading3d = null;
+  }
+}
+btn3d.addEventListener("click", () => {
+  const on = !view3d;
+  store("fm1.view3d", on ? "1" : "");
+  set3d(on);
+});
+// ?view=3d / ?view=flat: that view this once (a link to it), not kept
+const want3d = () => (params.has("view") ? params.get("view") === "3d" : stored("fm1.view3d") === "1");
+set3d(want3d());
+boardChanged = () => set3d(want3d());   // the SMK-37 has no 3D model: its flat panel
 
 // computer keyboard: A W S E D F T G Y H U J K O L P ; ' = C4..F5, Z X OCT- OCT+, Space PLAY,
 // Shift+Space REC, 1..0 FX SCL ENV LFO EDIT GLO HOME SAVE ARP SEQ, arrows / , . encoders. SMK-37:
@@ -1146,7 +1207,7 @@ function boot(options = {}) {
         }
       }
       const hash = await packageHash(got.bytes);
-      const clock = Math.max(picked, minMhzOf(f, hash));
+      const floor = minMhzOf(f, hash), clock = Math.max(picked, floor);
       let record = trying ? null : memoryRecords.get(hash);
       if (!record && !trying) {
         try { record = await saveStore.load(hash); } catch (error) { saveFailure(error); }
@@ -1159,13 +1220,14 @@ function boot(options = {}) {
         : memoryRecords.get(hash) || record;
       if (options.reset) record = { ...record, sectors: [] };
       const sectors = trying ? trying.sectors : record?.sectors || [];
-      const session = { seq, fw: f, mhz: clock, picked, kept, ephemeral: !!trying, forceSave: !!(options.reset || options.imported || record?.unsaved),
+      const session = { seq, fw: f, mhz: clock, picked, floor, kept, ephemeral: !!trying, forceSave: !!(options.reset || options.imported || record?.unsaved),
         persistedSectors: record?.sectors || [], entry: DEV.key + f.id, revision: record?.revision || 0,
         record: { version: 1, hash, name: f.name, byo: !!(f.byo || record?.byo), device: DEVICE, package: got.bytes, url: got.url,
           sectors, revision: record?.revision || 0 } };
       sessions.set(seq, session);
       loadedUrl = got.url;
       mhz = clock;
+      floorMhz = floor;
       mhzSel.value = clock;
       showFirmware();
       down.fill(0); holds.fill(0); pointers.clear(); encClicks.fill(0);
@@ -1223,6 +1285,7 @@ function backTo(session) {
   fw = session.fw;
   mhz = session.mhz;
   pickedMhz = session.picked;
+  floorMhz = session.floor;
   show(session);
   for (const [k, v] of session.kept) store(k, v);
   if (fw.id === "local") {
@@ -1444,7 +1507,7 @@ document.getElementById("import-save").addEventListener("change", action(async (
   fw = localFw; fwSel.value = "local";
   if (!EMBED) store(DEV.key + "fw", "local");
   bank = null;
-  loadedUrl = null;
+  loadedUrl = null; floorMhz = 0;
   showFirmware();
   if (node) await boot({ imported: record });
   else status.textContent = `${record.name} backup ready: click Start`;
@@ -1502,7 +1565,7 @@ document.getElementById("open-saved-version").addEventListener("click", action(a
   opt.text = `${record.name} (saved version)`;
   fw = localFw; fwSel.value = "local";
   if (!EMBED) store(DEV.key + "fw", "local");
-  bank = null; loadedUrl = null; showFirmware();
+  bank = null; loadedUrl = null; floorMhz = 0; showFirmware();
   if (node) await boot();
   else status.textContent = `${record.name} saved version ready: click Start`;
 }));
