@@ -140,10 +140,22 @@ run_gate
 expect "one check failed last on the same code: full suite" false "e2e failed or was cancelled"
 
 base_world
+runs "$PRHEAD" e2e 102:success 103:failure
+unannotated 103
+run_gate
+expect "a newer failed run that recorded nothing: full suite" false "e2e failed or was cancelled"
+
+base_world
+runs "$PRHEAD" e2e 102:success 103:cancelled
+annotated 103 Tested "tree=$TREE setup=games-service=$GS"
+run_gate
+expect "a newer run of the same code and setup, cancelled: full suite" false "e2e failed or was cancelled"
+
+base_world
 runs "$PRHEAD" e2e 102:success 103:cancelled
 unannotated 103
 run_gate
-expect "a newer cancelled run that recorded nothing: full suite" false "e2e failed or was cancelled"
+expect "a newer run cancelled before it recorded anything is passed over" true "already tested on $PRHEAD"
 
 base_world
 runs "$PRHEAD" e2e 102:success 104:success

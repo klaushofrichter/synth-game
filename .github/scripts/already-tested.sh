@@ -85,8 +85,9 @@ resolve_games_service() {
 # The latest decisive run of check $2 on commit $1, in $verdict: "pass <job url>", "fail <job url>" or "none"; non-zero
 # on API errors.
 # Runs that skipped as "already tested" or record another tree or setup say nothing about this code and are passed
-# over; a run that recorded nothing and did not pass (e.g. cancelled before its first step) is a doubt, so it counts as
-# a failure when it is newer than the matching run.
+# over, and so are runs that recorded nothing and were cancelled or skipped (e.g. superseded before their first step:
+# they tested nothing). A run that recorded nothing and failed is a doubt, so it counts as a failure when it is newer
+# than the matching run; a run that recorded this code and setup and was cancelled counts as a failure too.
 decide() {
   local sha=$1 name=$2 runs total id conclusion url anns kind
   verdict=none
@@ -106,7 +107,7 @@ decide() {
     case "$kind" in
       skip | other) continue ;;
       match) if [ "$conclusion" = success ]; then verdict="pass $url"; else verdict="fail $url"; fi; return 0 ;;
-      none) if [ "$conclusion" = success ]; then continue; else verdict="fail $url"; return 0; fi ;;
+      none) case "$conclusion" in success | cancelled | skipped) continue ;; *) verdict="fail $url"; return 0 ;; esac ;;
       *) return 1 ;;
     esac
   done < <(jq -r '.check_runs | map(select(.app.slug == "github-actions" and .status == "completed"))
