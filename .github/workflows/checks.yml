@@ -31,7 +31,7 @@ env:
   # `e2e` boots firmwares that it downloads from their authors' sites, and no run records which packages it got, so
   # releases run the full suite (GATE_UNPINNED). `codeql` always runs: the CodeQL version is not pinned.
   GATE_RELEASE: ${{ github.event_name == 'pull_request' && github.base_ref == 'production' }}
-  GATE_CHECKS: test e2e emulator
+  GATE_CHECKS: test, e2e, emulator
   GATE_RUNS_ANYWAY: codeql
   GATE_UNPINNED: firmware packages that e2e downloads from their authors' sites
   GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}

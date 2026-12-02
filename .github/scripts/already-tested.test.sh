@@ -15,24 +15,27 @@ export GIT_CONFIG_GLOBAL=/dev/null
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/curl" <<'EOF'
 #!/usr/bin/env bash
-out="" url=""
+# With -D, the answer goes to the headers file; with -f, a status of 400 or more fails as curl does (exit 22).
+out=/dev/stdout url="" headers="" fail=0 write=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out=$2; shift 2 ;;
-    -w | -H | --max-time) shift 2 ;;
+    -D) headers=$2; shift 2 ;;
+    -w) write=1; shift 2 ;;
+    -H | --max-time) shift 2 ;;
+    -f* | -*f*) fail=1; shift ;;
     http*) url=$1; shift ;;
     *) shift ;;
   esac
 done
 key=$(printf '%s' "${url#https://api.github.com/}" | tr -c 'A-Za-z0-9' '_')
 echo "$url" >> "$FIXTURES/.asked"
-if [ -f "$FIXTURES/$key" ]; then
-  cp "$FIXTURES/$key" "$out"
-  cat "$FIXTURES/$key.code" 2>/dev/null || printf 200
-else
-  echo '{"message":"Not Found"}' > "$out"
-  printf 404
-fi
+code=404 body='{"message":"Not Found"}'
+if [ -f "$FIXTURES/$key" ]; then code=$(cat "$FIXTURES/$key.code" 2>/dev/null || echo 200); body=$(cat "$FIXTURES/$key"); fi
+if [ -n "$headers" ]; then printf '%s\n' "$body" > "$headers"; else printf '%s\n' "$body" > "$out"; fi
+[ "$fail" = 1 ] && [ "$code" -ge 400 ] && exit 22
+[ "$write" = 1 ] && printf '%s' "$code"
+exit 0
 EOF
 chmod +x "$WORK/bin/curl"
 export PATH="$WORK/bin:$PATH"
@@ -92,9 +95,9 @@ base_world() {
 run_gate() { # run_gate [release=true]; leaves the outputs in $OUTPUT and the summary in $SUMMARY_FILE
   OUTPUT=$(mktemp "$WORK/out.XXXX") SUMMARY_FILE=$(mktemp "$WORK/sum.XXXX")
   (cd "$WORK/repo" && env -u GAMES_SERVICE_REF GITHUB_OUTPUT="$OUTPUT" GITHUB_STEP_SUMMARY="$SUMMARY_FILE" GITHUB_REPOSITORY=o/r \
-    GITHUB_SHA="$SHA" GITHUB_TOKEN=x GATE_RELEASE="${1:-true}" GATE_CHECK=test GATE_CHECKS="test e2e" \
-    GATE_RUNS_ANYWAY=codeql GATE_HEAD_SHA="$HEAD" GATE_MAIN=main GATE_BASE=production \
-    GATE_GAMES_SERVICE_URL="$WORK/gs" GATE_SETUP_VARS="${SETUP_VARS:-}" GATE_UNPINNED="${UNPINNED:-}" \
+    GITHUB_SHA="$SHA" GITHUB_TOKEN=x GATE_RELEASE="${1:-true}" GATE_CHECK=test GATE_CHECKS="${CHECKS-test, e2e}" \
+    GATE_RUNS_ANYWAY="${RUNS_ANYWAY-codeql}" GATE_HEAD_SHA="$HEAD" GATE_MAIN=main GATE_BASE=production \
+    GATE_GAMES_SERVICE_URL="${GS_URL-$WORK/gs}" GATE_INPUTS="${INPUTS:-}" GATE_SETUP_VARS="${SETUP_VARS:-}" GATE_UNPINNED="${UNPINNED:-}" \
     CI_DEPTH="${CI_DEPTH:-}" bash "$GATE") > "$WORK/stdout"
 }
 
@@ -119,7 +122,7 @@ grep -qx "games_service=$GS" "$OUTPUT" || { echo "FAIL games_service output"; fa
 base_world; run_gate
 expect "same tree and setup passed: already tested" true \
   "already tested on $PRHEAD with games-service $GS (run https://github.com/o/r/actions/runs/9101)"
-grep -qF "branch protection on production requires: test e2e codeql" "$SUMMARY_FILE" || { echo "FAIL the summary names the required checks"; fails=$((fails + 1)); }
+grep -qF "branch protection on production requires: test,e2e,codeql" "$SUMMARY_FILE" || { echo "FAIL the summary names the required checks"; fails=$((fails + 1)); }
 grep -q "title=Tested::" "$WORK/stdout" && { echo "FAIL an already-tested run must not record a tested tree"; fails=$((fails + 1)); }
 
 base_world
@@ -220,6 +223,43 @@ base_world
 run_gate
 (cd "$WORK/repo" && git reset -q --hard "$SHA")
 expect "the checkout is not the commit under test: full suite" false "not the commit under test"
+
+# games-service itself: no games-service, a check name with spaces, another repository's commit and a base image.
+DIGEST=sha256:$(printf 'a%.0s' $(seq 64))
+docker_world() {
+  base_world
+  fixture "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull" '{"token":"t"}'
+  fixture "https://registry-1.docker.io/v2/library/node/manifests/26-slim" "HTTP/1.1 200 OK"$'\r\n'"Docker-Content-Digest: $DIGEST"$'\r'
+  fixture "$R/branches/production" '{"protection":{"required_status_checks":{"contexts":["test","e2e","codeql"]}}}'
+  runs "$HEAD" "e2e%20%281%2F2%29"
+  runs "$HEAD" "e2e%20%282%2F2%29"
+  runs "$PRHEAD" "e2e%20%281%2F2%29" 102:success
+  runs "$PRHEAD" "e2e%20%282%2F2%29" 103:success
+  for id in 101 102 103; do annotated $id Tested "tree=$TREE setup=other=$GS;node=$DIGEST"; done
+}
+INPUTS="other git $WORK/gs main
+node docker node:26-slim"
+docker_world
+GS_URL="" CHECKS="test, e2e (1/2),e2e (2/2)" RUNS_ANYWAY="codeql,e2e" run_gate
+expect "no games-service; a commit, a base image and check names with spaces: already tested" true \
+  "already tested on $PRHEAD with other $GS, node $DIGEST (run"
+grep -qx "node=$DIGEST" "$OUTPUT" && grep -qx "other=$GS" "$OUTPUT" || { echo "FAIL the inputs' outputs"; fails=$((fails + 1)); }
+
+docker_world
+annotated 103 Tested "tree=$TREE setup=other=$GS;node=sha256:$(printf 'b%.0s' $(seq 64))"
+GS_URL="" CHECKS="test, e2e (1/2),e2e (2/2)" RUNS_ANYWAY="codeql,e2e" run_gate
+expect "same tree, another base image: full suite" false "no run passed"
+
+docker_world
+fixture "https://registry-1.docker.io/v2/library/node/manifests/26-slim" 'denied' 401
+GS_URL="" CHECKS="test, e2e (1/2),e2e (2/2)" RUNS_ANYWAY="codeql,e2e" run_gate
+expect "a base image that does not resolve: full suite" false "node could not be resolved"
+grep -qx "node=" "$OUTPUT" || { echo "FAIL an unresolved input's output is empty"; fails=$((fails + 1)); }
+
+docker_world
+GS_URL="" CHECKS="test, e2e (1/2),e2e (2/2)" RUNS_ANYWAY="codeql" run_gate
+expect "a required check that only collects gated jobs must be named: full suite" false "required check 'e2e'"
+INPUTS=""
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
 echo "all passed"
