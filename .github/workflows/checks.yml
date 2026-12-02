@@ -16,6 +16,8 @@ on:
 
 permissions:
   contents: read
+  checks: read # already-tested.sh: earlier check runs and what they recorded
+  pull-requests: read # already-tested.sh: the PRs that produced main's commits
 
 concurrency:
   group: checks-${{ github.ref }}
@@ -23,6 +25,19 @@ concurrency:
 
 env:
   GAMES_SERVICE_REF: ${{ github.event_name == 'schedule' && 'main' || '' }}
+  # Don't test the same code twice (E-028): on a release PR (main into production), `test`, `e2e` and `emulator` would
+  # report "already tested" and skip their steps when the same Git tree with the same games-service commit already
+  # passed all three; every run records its tree and setup. See .github/scripts/already-tested.sh. Not yet here:
+  # `e2e` boots firmwares that it downloads from their authors' sites, and no run records which packages it got, so
+  # releases run the full suite (GATE_UNPINNED). `codeql` always runs: the CodeQL version is not pinned.
+  GATE_RELEASE: ${{ github.event_name == 'pull_request' && github.base_ref == 'production' }}
+  GATE_CHECKS: test, e2e, emulator
+  GATE_RUNS_ANYWAY: codeql
+  GATE_UNPINNED: firmware packages that e2e downloads from their authors' sites
+  GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  GATE_MAIN: main
+  GATE_BASE: production
+  GATE_GAMES_SERVICE_URL: https://github.com/klaushofrichter/games-service
 
 jobs:
   test:
@@ -32,53 +47,96 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the game-version check compares with the branch the PR goes into
+      # Records the tree and setup this run tests; on a release PR, says whether they already passed (E-028).
+      - id: gate
+        run: .github/scripts/already-tested.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATE_CHECK: test
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+        if: steps.gate.outputs.tested != 'true'
       # games-service (public): the runtime, host and SDK the game is tested against.
       - run: scripts/games-service.sh
+        if: steps.gate.outputs.tested != 'true'
+        env:
+          GAMES_SERVICE_REF: ${{ steps.gate.outputs.games_service || env.GAMES_SERVICE_REF }} # the commit the run records
       # A game's version changes exactly when its folder does (games-service D-127).
       - name: Game versions
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.gate.outputs.tested != 'true'
         run: node .games-service/scripts/check-game-versions.ts --base "origin/${{ github.base_ref }}"
+      # Already tested: the version check still runs, as it compares with production, not main. It needs only Node,
+      # so it comes alone from the games-service commit the gate resolved.
+      - name: Game versions (already tested)
+        if: steps.gate.outputs.tested == 'true'
+        env:
+          GS_SHA: ${{ steps.gate.outputs.games_service }}
+        run: |
+          git init -q "$RUNNER_TEMP/gs"
+          git -C "$RUNNER_TEMP/gs" fetch -q --depth 1 --filter=blob:none "$GATE_GAMES_SERVICE_URL" "$GS_SHA"
+          git -C "$RUNNER_TEMP/gs" show FETCH_HEAD:scripts/check-game-versions.ts > "$RUNNER_TEMP/check-game-versions.mts"
+          node "$RUNNER_TEMP/check-game-versions.mts" --base "origin/${{ github.base_ref }}"
+      # The gate's own tests (stub API, local games-service).
+      - run: .github/scripts/already-tested.test.sh
+        if: steps.gate.outputs.tested != 'true'
       # Rules, bundle, rules for players, and that the committed emulator build is current (tests/assets.test.ts).
       - run: npm test
+        if: steps.gate.outputs.tested != 'true'
         timeout-minutes: 5
       # noEmit over the game, tests and scripts: vitest strips types, so nothing else checks them.
       - run: npm run typecheck
+        if: steps.gate.outputs.tested != 'true'
       # Dependabot notices a vulnerable dependency; noticing is not blocking. `high`, so a moderate advisory whose
       # only fix is a major upgrade cannot wedge unrelated merges.
       # High-severity advisories stop the job, except the few games-service lets through for a while (its D-305).
       - run: node .games-service/scripts/npm-audit.mjs
+        if: steps.gate.outputs.tested != 'true'
 
   e2e:
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Records the tree and setup this run tests; on a release PR, says whether they already passed (E-028).
+      - id: gate
+        run: .github/scripts/already-tested.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATE_CHECK: e2e
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.tested != 'true'
         with:
           node-version: 26
           cache: npm
       - uses: actions/setup-python@v7
+        if: steps.gate.outputs.tested != 'true'
         with:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: scripts/e2e/requirements.txt
       - run: npm ci
+        if: steps.gate.outputs.tested != 'true'
       - run: scripts/games-service.sh
+        if: steps.gate.outputs.tested != 'true'
+        env:
+          GAMES_SERVICE_REF: ${{ steps.gate.outputs.games_service || env.GAMES_SERVICE_REF }} # the commit the run records
       - run: pip install -r scripts/e2e/requirements.txt
+        if: steps.gate.outputs.tested != 'true'
       - run: python -m playwright install --with-deps chromium
+        if: steps.gate.outputs.tested != 'true'
         timeout-minutes: 10
       # Which listed firmwares the tables leave out because their packages are gone (E-016): warnings only, since
       # authors replace packages without notice and the game passes over them by itself.
       - run: node scripts/check-packages.mjs
+        if: steps.gate.outputs.tested != 'true'
       # The firmwares come from their authors' sites, as on a table: this check needs the internet.
       - run: scripts/e2e/run-all.sh e2e-out
+        if: steps.gate.outputs.tested != 'true'
         timeout-minutes: 10
-      - if: always()
+      - if: always() && steps.gate.outputs.tested != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-screenshots
@@ -94,14 +152,25 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true # fm1-sid/ (joakimeriksson/fm1-sid): its sidplayer.fwsc is the package fm1-soc's tests unpack and boot
+      # Records the tree and setup this run tests; on a release PR, says whether they already passed (E-028).
+      - id: gate
+        run: .github/scripts/already-tested.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATE_CHECK: emulator
       - uses: actions/setup-node@v7
+        if: steps.gate.outputs.tested != 'true'
         with:
           node-version: 26
       - run: rustup target add wasm32-unknown-unknown
+        if: steps.gate.outputs.tested != 'true'
       - uses: Swatinem/rust-cache@v2 # target/ and the registry, keyed on Cargo.lock: no full release build every run
+        if: steps.gate.outputs.tested != 'true'
       - run: cargo test --release --locked -p fm1-isa -p fm1-core -p fm1-soc -p fm1-web
+        if: steps.gate.outputs.tested != 'true'
         timeout-minutes: 15
       - run: node --test web/*.test.mjs
+        if: steps.gate.outputs.tested != 'true'
 
   codeql-scan:
     timeout-minutes: 15

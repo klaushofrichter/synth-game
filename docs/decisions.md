@@ -241,3 +241,43 @@ Records are history: an older record is not edited when a newer one changes it. 
   | emulator | 1.6 | 20 | cargo test 1.2 → 15 |
   | codeql-scan | 1.6 | 15 | analyze 0.9 → 10 |
   | codeql | 0.1 | 10 |  |
+
+- **E-028 · 2026-12-02 · Klaus** — **Release PRs don't test the same code twice.** Klaus approved the proposal ("Do all
+  except 4"): "the release PR's checks confirm that the exact same code (compared by Git tree, so squash merges count)
+  already passed on main, and report green within a minute. They run the full suite only when the code differs", with
+  the required check names unchanged and a summary saying "already tested on <sha> (run <link>)" so Cluster, who merges
+  releases, can verify it. Cluster's condition: "'Already tested' only when all required checks passed on exactly the
+  same code and test setup, otherwise the full suite runs." *Implementation (Claude):*
+  `.github/scripts/already-tested.sh` is the step after checkout in `test`, `e2e` and `emulator`. Every run records, as
+  a notice annotation on its check run, the Git tree it tests and its setup: the games-service commit, resolved from
+  `games-service.ref` at the start of the job and handed to `scripts/games-service.sh`, so the run uses exactly the
+  commit it records, plus the workflow variables that change what a run tests (`GATE_SETUP_VARS`). On a release PR (a PR
+  into `production`) the step looks at the PR head, main's commits with the release's tree and the heads of the PRs that
+  produced them. When every gated check last passed there with the same tree and setup, each job writes "already tested
+  on <sha> with games-service <sha> (run <link>)" to its summary and skips its remaining steps; it still reports under
+  its own name. Anything else runs the full suite: another tree; another games-service commit (games-service `main`
+  moves several times a day, so a release after it moved is tested again); a run that recorded no setup; a check that
+  failed or was cancelled last on that code; a check that branch protection requires on `production` and that the gate
+  neither covers nor always runs; any API error. On an already-tested release the game-version check still runs, since
+  it compares with `production`, not `main`. `codeql` always runs. The same setup means the same tree (code, workflows,
+  lockfiles, the pinned Playwright and Node) and the same recorded setup; the runner image, the browser's system
+  packages (`playwright install --with-deps`) and Playwright's own Python dependencies count as the runner's. PRs into
+  `main` and the weekly run only record. Tests: `.github/scripts/already-tested.test.sh`, run by `test`. **Not active
+  yet here:** `e2e` boots firmwares that it downloads from their authors' sites at run time, and no run records which
+  packages it got, so the setup is never known to be the same and releases keep running the full suite
+  (`GATE_UNPINNED`). The Rust toolchain also comes from the runner image (no `rust-toolchain` file). The gate becomes
+  active once `e2e` records its firmware packages (e.g. their hashes) or runs from pinned copies.
+
+## A firmware site that is down for a moment (2 Dec 2026)
+
+- **E-029 · 2026-12-02 · Claude** — **The browser check takes a firmware site's 5xx as the game does: a download that
+  failed.** Klaus approved: "fewer failed runs: list every failed check of the last two weeks, sorted into real bugs and
+  flaky tests, and fix the flaky ones the way we did today, with a root cause and a test, not more retries." The
+  production check of 23 Nov failed after every step had passed: one firmware download from an author's site answered
+  503, and the board's console said so. The game handles it (any answer that is not OK is a download that failed:
+  the board passes over that firmware and says so, E-015), but the check counted only a site's 404 as expected, so a
+  site down for a moment failed a release. It now expects a site's 5xx as it expects its 404 (from the firmwares' sites
+  only: such an answer from the table still fails it), and its download that the site refuses on purpose answers 503
+  instead of 404, so the check exercises the outage every run; the package that is gone stays a 404 (E-016). Before
+  this change the check fails on that 503; after it, it passes.
+  *Implementation (Claude):* `scripts/e2e/fm1_synth.py`.

@@ -35,8 +35,9 @@ BASE = f"http://127.0.0.1:{PORT}"
 KEY = "e2ekey"
 T = TableCheck(BASE, KEY, OUT, "fm1-synth", CHECK)
 a, shot, check, phone, problems = T.a, T.shot, T.check, T.phone, T.problems
-# 404s from the firmwares' sites: a package that is gone (or refused here on purpose) is the game's to handle (E-015,
-# E-016), so the browser's console message about each is expected; a 404 from the table itself is not.
+# 404s and 5xx from the firmwares' sites: a package that is gone, or a site that is down for a moment (a 503 failed a
+# release check, E-029), or one refused here on purpose, is the game's to handle (E-015, E-016), so the browser's
+# console message about each is expected; such an answer from the table itself is not.
 outside_404 = []  # (page label, url)
 EMU = os.path.join(ROOT, "games", "fm1-synth", "assets", "emu")
 
@@ -47,8 +48,8 @@ def catalog(device):
 
 
 def note_404(page, label):
-    """A firmware site's 404, or a download the browser refuses (a site without CORS headers), on that page."""
-    page.on("response", lambda r: r.status == 404 and not r.url.startswith(BASE) and outside_404.append((label, r.url)))
+    """A firmware site's 404 or 5xx, or a download the browser refuses (a site without CORS headers), on that page."""
+    page.on("response", lambda r: (r.status == 404 or r.status >= 500) and not r.url.startswith(BASE) and outside_404.append((label, r.url)))
     page.on("requestfailed", lambda r: not r.url.startswith(BASE) and outside_404.append((label, r.url)))
 BOOT_SECS = 90  # a download from the author's site, then the boot
 
@@ -243,16 +244,16 @@ def main():
             board.wait_for_selector(".fs-picker:not([hidden]) .fs-card")
             assert board.locator(".fs-tab").all_inner_texts() == ["FM-1", "SMK-37"]
             assert "FM-1" in board.inner_text(".fs-sheet-title")
-            # The SMK-37's first firmware cannot be downloaded right now (its site refuses the download, but still
-            # answers that the package is there): the board passes over it. Another one's package is gone: it is
-            # left out of the lists.
+            # The SMK-37's first firmware cannot be downloaded right now (its site is down for the download, 503, but
+            # still answers that the package is there): the board passes over it. Another one's package is gone (404):
+            # it is left out of the lists.
             smk = catalog("smk37")
             first = next(f for f in smk["firmwares"] if f["id"] == smk["default"])
             hidden = smk["firmwares"][-1]
             assert hidden["id"] != first["id"]
             def refused(route):
                 if route.request.method == "GET":
-                    return route.fulfill(status=404, body="gone")
+                    return route.fulfill(status=503, body="down for a moment")
                 route.continue_()
             def gone(route):
                 route.fulfill(status=404, body="gone")
@@ -324,9 +325,9 @@ def main():
     finally:
         proc.terminate()
     if outside_404:
-        print("404 from the firmwares' sites (handled by the game):\n  " + "\n  ".join(f"{l}: {u}" for l, u in outside_404))
+        print("404 or 5xx from the firmwares' sites (handled by the game):\n  " + "\n  ".join(f"{l}: {u}" for l, u in outside_404))
     for label, _ in outside_404:
-        i = next((i for i, e in enumerate(errors) if e.startswith(f"{label}:") and ("status of 404" in e or "net::ERR_FAILED" in e)), None)
+        i = next((i for i, e in enumerate(errors) if e.startswith(f"{label}:") and (re.search(r"status of (404|5\d\d)\b", e) or "net::ERR_FAILED" in e)), None)
         if i is not None:
             del errors[i]
     # (the browser's words on such a refused download name the site's URL; the table's own are never refused)
