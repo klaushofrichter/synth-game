@@ -267,3 +267,17 @@ Records are history: an older record is not edited when a newer one changes it. 
   packages it got, so the setup is never known to be the same and releases keep running the full suite
   (`GATE_UNPINNED`). The Rust toolchain also comes from the runner image (no `rust-toolchain` file). The gate becomes
   active once `e2e` records its firmware packages (e.g. their hashes) or runs from pinned copies.
+
+## A firmware site that is down for a moment (2 Dec 2026)
+
+- **E-029 · 2026-12-02 · Claude** — **The browser check takes a firmware site's 5xx as the game does: a download that
+  failed.** Klaus approved: "fewer failed runs: list every failed check of the last two weeks, sorted into real bugs and
+  flaky tests, and fix the flaky ones the way we did today, with a root cause and a test, not more retries." The
+  production check of 23 Nov failed after every step had passed: one firmware download from an author's site answered
+  503, and the board's console said so. The game handles it (any answer that is not OK is a download that failed:
+  the board passes over that firmware and says so, E-015), but the check counted only a site's 404 as expected, so a
+  site down for a moment failed a release. It now expects a site's 5xx as it expects its 404 (from the firmwares' sites
+  only: such an answer from the table still fails it), and its download that the site refuses on purpose answers 503
+  instead of 404, so the check exercises the outage every run; the package that is gone stays a 404 (E-016). Before
+  this change the check fails on that 503; after it, it passes.
+  *Implementation (Claude):* `scripts/e2e/fm1_synth.py`.
