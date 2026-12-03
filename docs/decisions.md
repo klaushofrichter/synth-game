@@ -322,3 +322,15 @@ Records are history: an older record is not edited when a newer one changes it. 
   the list drawn again; the check waits for that (up to 2 minutes) instead of guessing from a quiet count. No retry,
   no wider timeout on the list itself.
   *Implementation (Claude):* `games/fm1-synth/board.js` (`renderPicker`), `scripts/e2e/fm1_synth.py` (`check_filter`).
+
+- **E-032 · 2026-12-03 · Claude** — **The browser's system packages from apt are retried, as games-service's (D-363,
+  D-375).** GitHub runners' Ubuntu mirrors sometimes time out while Playwright installs the browser's system packages,
+  failing the e2e job in its setup before any check runs (it happened on another game repository's release PR). Now the
+  e2e job installs the browser (`python -m playwright install chromium`, from Playwright's CDN) and its system libraries
+  and fonts (`python -m playwright install-deps chromium`, from apt) in two steps, and only the second is retried: the
+  step "Chromium's system dependencies" writes `/etc/apt/apt.conf.d/80-ci-retries` (`Acquire::Retries "5"`, http and
+  https `Timeout "30"`, `DPkg::Lock::Timeout "300"`, so apt tries each file again and waits for dpkg's lock, which an
+  earlier attempt's apt-get can still hold) and runs the install up to three times (`timeout 270` each, a warning and 15
+  or 30 seconds' wait between, 15 minutes in all). Only this setup is retried, never a check. The step keeps the job's
+  existing conditions and order; no new cache. No game change, so no new version. *Implementation (Claude):*
+  `.github/workflows/checks.yml`.
