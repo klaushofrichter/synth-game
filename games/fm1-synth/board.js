@@ -302,8 +302,13 @@ export function mount(root, ctx) {
     if (device !== shown()) return; // another tab was tapped meanwhile
     if (!redrawn.has(device)) {
       redrawn.add(device);
-      catalog.checked.then(() => !picker.hidden && shown() === device && renderPicker());
+      catalog.checked.then(() => {
+        catalog.settled = true;
+        if (!picker.hidden && shown() === device) renderPicker();
+      });
     }
+    // the list is final once every package has been asked (E-016): says so for the browser check (E-031)
+    $(".fs-sheet").dataset.checked = catalog.settled ? "1" : "";
     const here = device === view?.device;
     // the order is taken when the window opens on a device, so a star does not move the card under the finger
     if (pickerOrder?.device !== device) pickerOrder = { device, ids: orderedIds(catalog, view?.favorites?.[device], view?.unliked?.[device]) };
