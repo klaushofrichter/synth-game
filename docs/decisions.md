@@ -313,3 +313,12 @@ Records are history: an older record is not edited when a newer one changes it. 
   `tests/ui.test.ts` ("filters the window's list on its own keyboard…"), `scripts/e2e/fm1_synth.py` (`check_filter`,
   for the FM-1 and the SMK-37: typed key by key on the window's keyboard, the list and the count after each key, no
   match, Clear filter).
+- **E-031 · 2026-12-03 · Claude** — **The firmware window says when its list is final; the filter check waits for that.**
+  Release #62's e2e failed in `check_filter`: "timed out waiting for FM-1: the list filtered by 'A' (100 of 202)". The
+  check took the list once its count had not changed for 3 s, but the board drops firmwares whose sites gave no answer
+  only after every site has been asked (E-016); the run showed "201 of 202 firmwares can be downloaded", so one card
+  left the list after the check had counted 202, and the filtered count could never match. Not a change in the live
+  list. The window now marks `.fs-sheet` with `data-checked="1"` once every package of its device has been asked and
+  the list drawn again; the check waits for that (up to 2 minutes) instead of guessing from a quiet count. No retry,
+  no wider timeout on the list itself.
+  *Implementation (Claude):* `games/fm1-synth/board.js` (`renderPicker`), `scripts/e2e/fm1_synth.py` (`check_filter`).

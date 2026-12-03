@@ -128,16 +128,10 @@ def check_filter(board, device, out_name):
     follow; no match says so; Clear filter brings back every firmware. Leaves a screenshot of the filtered window."""
     cards = lambda: board.locator(".fs-card").evaluate_all("cs => cs.map((c) => [c.dataset.id, c.querySelector('b').textContent])")
     hits = lambda: board.locator(".fs-hits").inner_text()
-    # the board asks every package's site in the background and leaves out those that are gone (E-016): the list as
-    # it stands once that has settled (or after a minute), so the filter's count is the list's
-    seen, since, start = None, time.time(), time.time()
-    while time.time() - start < 60:
-        now = hits()
-        if now != seen:
-            seen, since = now, time.time()
-        elif time.time() - since > 3:
-            break
-        time.sleep(0.25)
+    # the board asks every package's site in the background and leaves out those that are gone (E-016), the last of
+    # them only once every site has answered or timed out: the list as it stands once the board says that is done
+    # (E-031), so the filter's count is the list's
+    wait(lambda: board.locator(".fs-sheet[data-checked='1']").count() == 1, 120, f"{device}: every package checked")
     every = cards()
     total = len(every)
     assert hits() == f"{total} of {total}", f"{device}: the count says {hits()!r} for {total} firmwares"
