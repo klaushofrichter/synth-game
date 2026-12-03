@@ -541,7 +541,7 @@ describe("the board", () => {
     expect(JSON.stringify(t.state())).not.toMatch(/filter/i);
   });
 
-  it("marks the window's list final per device, and Clear filter leaves the focus in the field (E-031, E-033)", async () => {
+  it("marks the window's list final per device, and Clear filter leaves the focus in the field (E-031, E-034)", async () => {
     // the SMK-37's list is slow to come: until it is here the window must not say the FM-1's list was final
     let release: () => void = () => {};
     const slow = new Promise<void>((r) => (release = r));

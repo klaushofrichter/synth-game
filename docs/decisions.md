@@ -337,7 +337,7 @@ Records are history: an older record is not edited when a newer one changes it. 
 
 ## Review of the firmware window's filter (3 Dec 2026)
 
-- **E-033 · 2026-12-03 · Claude** — **Clear filter keeps a real keyboard in the field; the list's final mark belongs
+- **E-034 · 2026-12-03 · Claude** — **Clear filter keeps a real keyboard in the field; the list's final mark belongs
   to the device it shows.** Two findings of a review of E-030 and E-031. (1) A tap or click on *Clear filter* took the
   focus from the field, as a button does; in Chrome the focus then ends on the page (the button turns disabled), so a
   real keyboard typed nowhere until the field was tapped again. *Clear filter* now keeps the focus where it is, as the
