@@ -11,6 +11,7 @@ Records are history: an older record is not edited when a newer one changes it. 
 | Earlier | Changed by | What changed |
 | --- | --- | --- |
 | E-006 | E-011 | The firmware window's device tabs switch the board at once |
+| E-032 | E-033 | The apt retry of the browser's system packages: dpkg's lock waited for 2 minutes, not 5; dpkg finishes an ended try's work before a retry; no wait after the last try; a 20-minute step |
 
 - **E-001 · 2026-11-12 · Klaus** — The emulated FM-1 and SMK-37 become one game for Game Table, in this repository's
   `games/` folder (an extra game repository, like extra-games): one player, sitting at the table on South, no AI
@@ -334,6 +335,21 @@ Records are history: an older record is not edited when a newer one changes it. 
   or 30 seconds' wait between, 15 minutes in all). Only this setup is retried, never a check. The step keeps the job's
   existing conditions and order; no new cache. No game change, so no new version. *Implementation (Claude):*
   `.github/workflows/checks.yml`.
+
+- **E-033 · 2026-12-03 · Claude** — **The apt retry of the browser's system packages, hardened (E-032).** A review of
+  E-032's step "Chromium's system dependencies" found: apt waited up to 300 s for dpkg's lock, longer than a try
+  (`timeout 270`), so a try waiting for the lock of the try before it could never succeed; a try ended mid-install left
+  dpkg interrupted, which apt refuses until `dpkg --configure -a`; the loop also waited after its last try; it always
+  used `sudo`, though a job on a self-hosted runner can run as root; and the `e2e` job's cap was below the step's worst
+  case. Now apt waits at most 120 s for the lock (`DPkg::Lock::Timeout "120"`); each try is `timeout -k 10 270` (killed
+  10 s after its SIGTERM); before the second and third try the step waits 15, then 30 s and, as root, runs
+  `dpkg --configure -a` and `apt-get -f install -y` (within `timeout -k 5 90`, failures ignored), so dpkg finishes what
+  an ended try left, and the apt-get that try started as root, which `timeout` cannot end, is bounded by apt's own
+  30-second time-outs while the next try waits for its lock; `sudo` is used only when not root
+  (`SUDO=$([ "$(id -u)" = 0 ] || echo sudo)`). The worst case is 3 × 280 s + 45 s + 2 × 95 s, about 18 minutes: the
+  step's cap goes from 15 to 20 minutes and the `e2e` job's from 15 to 50, enough for the setup, the browser, this step
+  and the browser checks with their own caps. Only this setup is retried, never a check. No game change, so no new
+  version. *Implementation (Claude):* `.github/workflows/checks.yml`.
 
 ## Review of the firmware window's filter (3 Dec 2026)
 
