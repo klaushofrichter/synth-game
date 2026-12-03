@@ -96,7 +96,7 @@ jobs:
         if: steps.gate.outputs.tested != 'true'
 
   e2e:
-    timeout-minutes: 15
+    timeout-minutes: 50
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -128,18 +128,25 @@ jobs:
       - run: python -m playwright install chromium
         if: steps.gate.outputs.tested != 'true'
         timeout-minutes: 10
-      # Chromium's system libraries and fonts from apt (E-032, as games-service D-363 and D-375): apt tries each file
-      # again and waits for dpkg's lock, which an earlier attempt's apt-get can still hold; the install is tried up to
-      # three times. Only this setup is retried, never a check.
+      # Chromium's system libraries and fonts from apt (E-032, E-033, as games-service D-363 and D-375).
+      # apt tries each file again; the install is tried up to three times, 15 and 30 s apart (about 18 minutes at
+      # most). A try ended by its time-out can leave dpkg interrupted and the apt-get it started as root still holding
+      # dpkg's lock: before each retry dpkg finishes its work (`dpkg --configure -a`, `apt-get -f install`), and apt
+      # waits up to 2 minutes for the lock, well within a try. As root (a self-hosted runner) no sudo. Only this setup
+      # is retried, never a check.
       - name: Chromium's system dependencies
         if: steps.gate.outputs.tested != 'true'
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
-          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nDPkg::Lock::Timeout "300";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null
+          SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nDPkg::Lock::Timeout "120";\n' | $SUDO tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null
           for i in 1 2 3; do
-            timeout 270 python -m playwright install-deps chromium && exit 0
+            if [ "$i" -gt 1 ]; then
+              sleep $(((i - 1) * 15))
+              $SUDO timeout -k 5 90 sh -c 'export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a; apt-get -f install -y' || true
+            fi
+            timeout -k 10 270 python -m playwright install-deps chromium && exit 0
             echo "::warning::installing Chromium's system dependencies failed (attempt $i of 3)"
-            sleep $((i * 15))
           done
           exit 1
       # Which listed firmwares the tables leave out because their packages are gone (E-016): warnings only, since
