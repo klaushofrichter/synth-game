@@ -164,7 +164,8 @@ describe("the board", () => {
     t.inst.openPicker();
     await until(() => t.$$(".fs-card").length === 2);
     expect(t.$$(".fs-card").map((c) => c.dataset.id)).toEqual(["beta", "gamma"]);
-    expect(t.$(".fs-sheet-title").textContent).toBe("Firmwares for the FM-1 (2)");
+    expect(t.$(".fs-sheet-title").textContent).toBe("Firmwares for the FM-1");
+    expect(t.$(".fs-hits").textContent).toBe("2 of 2");
     // packages are only asked about (HEAD), the first firmware first
     expect(asked.filter((a) => a.endsWith(".fwsc")).every((a) => a.startsWith("HEAD "))).toBe(true);
     expect(asked.find((a) => a.endsWith(".fwsc"))).toBe("HEAD https://fw.test/alpha.fwsc");
@@ -473,8 +474,71 @@ describe("the board", () => {
     expect(t.state()).toMatchObject({ device: "smk37", firmware: "sigma" });
     expect(synth().board).toBe(1);
     expect(t.$(".fs-tab[data-device=smk37]").getAttribute("aria-selected")).toBe("true");
-    await until(() => t.$(".fs-sheet-title").textContent === "Firmwares for the SMK-37 (2)");
+    await until(() => t.$(".fs-sheet-title").textContent === "Firmwares for the SMK-37");
+    expect(t.$(".fs-hits").textContent).toBe("2 of 2");
     expect(t.$(".fs-name").textContent).toBe("SMK-37 · Sigma");
+  });
+
+  it("filters the window's list on its own keyboard, key by key, for both devices, and clears it (E-030)", async () => {
+    const t = await table();
+    await until(() => synth()?.plays.length);
+    t.inst.openPicker();
+    await until(() => t.$$(".fs-card").length === 3);
+    const ids = () => t.$$(".fs-card").map((c) => c.dataset.id);
+    const key = (k: string) => t.$(`.fs-key[data-key="${k}"]`).click();
+    expect(t.$(".fs-hits").textContent).toBe("3 of 3");
+    expect(t.$(".fs-clear").disabled).toBe(true);
+    expect(t.$(".fs-keys").hidden).toBe(true);
+    // a tap on the field opens the keyboard; each key filters at once
+    t.$(".fs-filter-input").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(t.$(".fs-keys").hidden).toBe(false);
+    key("A");
+    await until(() => t.$(".fs-hits").textContent === "3 of 3"); // (Alpha, Beta, Gamma all have an a)
+    key("M");
+    await until(() => t.$(".fs-hits").textContent === "1 of 3");
+    expect(ids()).toEqual(["gamma"]);
+    expect(t.$(".fs-filter-input").value).toBe("AM");
+    expect(t.$(".fs-clear").disabled).toBe(false);
+    // a space in the filter counts for nothing; ⌫ takes the last character back
+    key(" ");
+    key("M");
+    await until(() => t.$(".fs-filter-input").value === "AM M");
+    expect(ids()).toEqual(["gamma"]);
+    key("X");
+    await until(() => t.$(".fs-hits").textContent === "0 of 3");
+    expect(t.$(".fs-list").textContent).toMatch(/No firmware matches “AM MX”\./);
+    t.$(".fs-key[data-back]").click();
+    await until(() => ids().join() === "gamma");
+    // the firmware that plays stays marked when it matches
+    for (let i = 0; i < 4; i++) t.$(".fs-key[data-back]").click();
+    key("L");
+    await until(() => ids().join() === "alpha");
+    expect(t.$(".fs-card.on").dataset.id).toBe("alpha");
+    // a real keyboard types into the field too
+    const input = t.$(".fs-filter-input");
+    input.value = "bet";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => ids().join() === "beta");
+    t.$(".fs-key[data-done]").click();
+    expect(t.$(".fs-keys").hidden).toBe(true);
+    // the filter stays for the other device's list (it switches the board, as the tab does)
+    t.$(".fs-tab[data-device=smk37]").click();
+    await until(() => t.$(".fs-sheet-title").textContent === "Firmwares for the SMK-37");
+    await until(() => t.$(".fs-hits").textContent === "0 of 2");
+    input.value = "  T A ";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => ids().join() === "tau");
+    expect(t.$(".fs-hits").textContent).toBe("1 of 2");
+    // Clear filter: every firmware again, the one that plays marked
+    t.$(".fs-clear").click();
+    await until(() => ids().length === 2);
+    expect(t.$(".fs-hits").textContent).toBe("2 of 2");
+    expect(input.value).toBe("");
+    expect(t.$(".fs-clear").disabled).toBe(true);
+    await until(() => t.state().device === "smk37");
+    await until(() => t.$(".fs-card.on")?.dataset.id === "sigma");
+    // nothing of it is the table's: the game's state has no filter
+    expect(JSON.stringify(t.state())).not.toMatch(/filter/i);
   });
 
   it("follows the phone: another firmware, another device", async () => {

@@ -11,6 +11,9 @@ Checks on the way:
   - the firmware window's SMK-37 tab switches the board to the SMK-37 (E-006, E-011); when its first firmware cannot
     be downloaded, the board plays the next one and says so, marks it in the window, and a tap tries it again (E-015);
     a firmware whose package is gone is left out of the board's window and the phone's list (E-016);
+  - the firmware window's filter (E-030), typed on its own keyboard, for the FM-1 and the SMK-37: every key filters
+    the list at once (spaces left out, any case, anywhere in the name), the window says how many match, "No firmware
+    matches" when none does, and Clear filter shows them all again;
   - the phone switches the device back; facing north turns the bar, the panel and the seat plate in place (E-007,
     E-008) without moving them;
   - Finish asks first: Keep playing goes back to the game; Finish ends it with a summary naming what was played.
@@ -99,6 +102,86 @@ def wait_running(board, deck, name=None):
     wait(lambda: name in deck.locator(".fd-name").inner_text() and "running" in deck.locator(".fd-text").inner_text(), 10,
          f"the phone to show {name} running")
     return name
+
+
+KEYS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ")
+
+
+def squeezed(s):
+    return re.sub(r"\s+", "", s).lower()
+
+
+def filter_query(names, want_space=True):
+    """Something to type into the filter, from the list's own names: four characters of a name, across a space where
+    one has one (typed with the space, which the filter leaves out), made only of the window's keys."""
+    for name in names:
+        up = name.upper()
+        for i in range(len(up) - 4):
+            q = up[i:i + 5] if want_space else up[i:i + 4]
+            if all(c in KEYS for c in q) and (q.count(" ") == 1 and q[0] != " " and q[-1] != " " if want_space else " " not in q):
+                return q
+    return None
+
+
+def check_filter(board, device, out_name):
+    """The firmware window open on `device`: type a filter on its keyboard, key by key, and see the list and its count
+    follow; no match says so; Clear filter brings back every firmware. Leaves a screenshot of the filtered window."""
+    cards = lambda: board.locator(".fs-card").evaluate_all("cs => cs.map((c) => [c.dataset.id, c.querySelector('b').textContent])")
+    hits = lambda: board.locator(".fs-hits").inner_text()
+    # the board asks every package's site in the background and leaves out those that are gone (E-016): the list as
+    # it stands once that has settled (or after a minute), so the filter's count is the list's
+    seen, since, start = None, time.time(), time.time()
+    while time.time() - start < 60:
+        now = hits()
+        if now != seen:
+            seen, since = now, time.time()
+        elif time.time() - since > 3:
+            break
+        time.sleep(0.25)
+    every = cards()
+    total = len(every)
+    assert hits() == f"{total} of {total}", f"{device}: the count says {hits()!r} for {total} firmwares"
+    assert board.locator(".fs-keys").is_hidden() and board.locator(".fs-clear").is_disabled()
+    on = board.locator(".fs-card.on").get_attribute("data-id")
+    query = filter_query([n for _, n in every]) or filter_query([n for _, n in every], want_space=False)
+    assert query, f"{device}: no name to filter by"
+    board.tap(".fs-filter-input")
+    board.locator(".fs-keys").wait_for(state="visible")
+    typed = ""
+    for k in query:
+        board.tap(f".fs-key[data-key='{k}']")
+        typed += k
+        want = [i for i, n in every if squeezed(typed) in squeezed(n)]
+        wait(lambda: [i for i, _ in cards()] == want and hits() == f"{len(want)} of {total}", 5,
+             f"{device}: the list filtered by {typed!r} ({len(want)} of {total})")
+    assert 0 < len(want) and (len(want) < total or total == 1), f"{device}: {query!r} matches {len(want)} of {total}"
+    assert board.locator(".fs-filter-input").input_value() == query
+    if on in want:
+        assert board.locator(f".fs-card.on[data-id='{on}']").count(), f"{device}: the firmware that plays is not marked"
+    # the board still fits: the window and its keyboard on the screen, the list with room for at least a row of cards
+    sheet = board.locator(".fs-sheet").bounding_box()
+    assert sheet["x"] >= 0 and sheet["x"] + sheet["width"] <= 1920 and sheet["y"] >= 0 and sheet["y"] + sheet["height"] <= 1080, sheet
+    over = board.evaluate("""() => [...document.querySelectorAll('.fs-sheet-head > *, .fs-filter-box > *, .fs-keys button')]
+      .filter((el) => { const s = document.querySelector('.fs-sheet').getBoundingClientRect(), r = el.getBoundingClientRect();
+        return r.width && (r.left < s.left || r.right > s.right || r.bottom > s.bottom); }).map((el) => el.className)""")
+    assert not over, f"{device}: sticks out of the window: {over}"
+    assert board.locator(".fs-list").bounding_box()["height"] >= 150, "the list has no room above the keyboard"
+    shot(board, out_name)
+    # no match: a short line says so
+    for k in "QXZQ":
+        board.tap(f".fs-key[data-key='{k}']")
+    if not any(squeezed(query + "QXZQ") in squeezed(n) for _, n in every):
+        wait(lambda: hits() == f"0 of {total}" and "No firmware matches" in board.inner_text(".fs-list"), 5, f"{device}: no match")
+    for _ in "QXZQ":
+        board.tap(".fs-key[data-back]")
+    wait(lambda: len(cards()) == len(want), 5, f"{device}: the filter back to {query!r}")
+    board.tap(".fs-key[data-done]")
+    board.locator(".fs-keys").wait_for(state="hidden")
+    board.tap(".fs-clear")
+    wait(lambda: [i for i, _ in cards()] == [i for i, _ in every] and hits() == f"{total} of {total}", 5, f"{device}: every firmware again")
+    assert board.locator(".fs-filter-input").input_value() == "" and board.locator(".fs-clear").is_disabled()
+    if on:
+        wait(lambda: board.locator(".fs-card.on").count() == 1, 5, f"{device}: the firmware that plays marked after Clear")
 
 
 def touch(board, fx, fy, pid, kind):
@@ -236,6 +319,9 @@ def main():
             board.mouse.move(t["x"] + t["width"] / 2, t["y"] + 110, steps=5)
             board.mouse.up()
             assert top() > before + 100, f"dragging the bar moved the list from {before} to {top()} px only"
+            # The filter (E-030), on the window's own keyboard.
+            check_filter(board, "FM-1", "picker-filter-fm1")
+            assert playing(board) == fm1_first, "the filter changed the firmware"
             board.click(".fs-close")
 
             # The firmware window: its SMK-37 tab switches the board to the SMK-37 at once, on its first firmware, as
@@ -284,6 +370,7 @@ def main():
             wait(lambda: board.locator(f".fs-card.on[data-id='{first['id']}']:not(.gone)").count(), 10, f"{first['name']} marked in the window")
             assert board.locator(".fs-tab[data-device=smk37]").get_attribute("aria-selected") == "true"
             shot(board, "picker-smk37")
+            check_filter(board, "SMK-37", "picker-filter-smk37")
             board.click(".fs-close")
             assert "SMK-37" in board.inner_text(".fs-name")
             wait(lambda: board.evaluate("() => document.querySelector('.fs-panel').width") == 1920, 10, "the SMK-37 panel")
