@@ -281,3 +281,35 @@ Records are history: an older record is not edited when a newer one changes it. 
   instead of 404, so the check exercises the outage every run; the package that is gone stays a 404 (E-016). Before
   this change the check fails on that 503; after it, it passes.
   *Implementation (Claude):* `scripts/e2e/fm1_synth.py`.
+
+## A filter for the firmware window (3 Dec 2026)
+
+- **E-030 · 2026-12-03 · Klaus** — **The firmware window filters the firmwares by name, typed on its own keyboard.**
+  "for the FM-1 synth, for both FM1 and SMK-37: on the firmware selection page we will need a filter for the names of
+  the firmware. we can have a filter text field (we need to use the onscreen keyboard) and it should filter the names
+  of the firmware right away and also show the number of hits. I think it can be showing in the top bar next to the
+  other buttons of the Firmware window. The matching should be excluding spaces and match mid-string. For example
+  "ABC" matches "ABC Firmware", "FirmABCware" and "Firm A B C Ware". There should be a "clear filter" button as
+  well." And: "also case insensitive."
+  - **Where.** In the board's **Firmware…** window, in its top bar left of the FM-1 and SMK-37 tabs: the field
+    (*Filter names*) with the number of hits at its right end ("12 of 202": the firmwares that match, of those the
+    list has), and **Clear filter**. The window's title no longer carries the count. The phone's list is not filtered
+    (the request is the board's window; the phone has a keyboard of its own if it is wanted there later).
+  - **Matching.** All whitespace left out of both the filter and the name, then the filter anywhere in the name, upper
+    and lower case alike. An empty filter, or one of spaces only, shows every firmware. The list follows every key; no
+    match shows "No firmware matches “…”." The firmware that plays stays marked when it is in the list. Clear filter
+    empties the field and shows every firmware.
+  - **The keyboard.** games-service gives a game's board no keyboard of its own: the board's name pad (`openNamePad`)
+    and its text-setting pad belong to the platform's own windows (D-148, D-252) and answer only once *OK* is tapped,
+    in a window over the list, so the list could not follow each key. The window has a keyboard of its own instead,
+    under the list, which shrinks to make room: digits, A–Z, `-`, space, ⌫ and *Done*. A tap on the field opens it;
+    *Done*, choosing a firmware or closing the window closes it. A real keyboard types into the field too. It turns
+    with the window when the board faces north. games-service is not changed.
+  - **Whose.** The filter is the board's own, not the table's: it is not in the game's state, nothing is sent to the
+    rules, and the rules stay as they were. It stays while the board runs, for both devices' lists (switching the tab
+    keeps it), until it is cleared; a reload starts without one.
+  *Implementation (Claude):* `nameMatches` in `games/fm1-synth/assets/catalog.js`; the field, the keyboard and the list
+  in `board.js` and `board.css`. *Check:* `tests/fm1-synth.test.ts` ("matches the filter anywhere in the name…"),
+  `tests/ui.test.ts` ("filters the window's list on its own keyboard…"), `scripts/e2e/fm1_synth.py` (`check_filter`,
+  for the FM-1 and the SMK-37: typed key by key on the window's keyboard, the list and the count after each key, no
+  match, Clear filter).

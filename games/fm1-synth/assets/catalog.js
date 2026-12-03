@@ -72,3 +72,15 @@ export function orderedIds(catalog, stars = [], unliked = []) {
   const down = new Set(last);
   return [...first, ...catalog.firmwares.map((f) => f.id).filter((id) => !starred.has(id) && !down.has(id)), ...last].filter((id) => !catalog.gone.has(id));
 }
+
+/** A name as the firmware window's filter compares it (E-030): without any spaces, in lower case. */
+const squeezed = (s) => String(s ?? "").replace(/\s+/gu, "").toLowerCase();
+/**
+ * Whether a firmware's name matches the window's filter (E-030): the filter's letters anywhere in the name, spaces left
+ * out on both sides, upper and lower case alike. "ABC" matches "ABC Firmware", "FirmABCware" and "Firm A B C Ware". An
+ * empty filter (or one of spaces only) matches every name.
+ */
+export function nameMatches(name, filter) {
+  const q = squeezed(filter);
+  return !q || squeezed(name).includes(q);
+}

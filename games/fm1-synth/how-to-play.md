@@ -21,6 +21,13 @@ community's firmwares on it.
 - **Buttons** work like the real ones: every firmware uses them in its own way, as its author describes it.
 - The first time, tap the synth once to turn its sound on.
 
+## Finding a firmware
+
+The **Firmware…** window has a filter at the top: tap the field and type on the keyboard that opens below the list.
+The list shows only the firmwares whose names contain what you typed, at once with every key, and the field says how
+many match ("12 of 202"). Spaces and upper or lower case don't matter: "ABC" finds "ABC Firmware", "FirmABCware" and
+"Firm A B C Ware". **Done** closes the keyboard; **Clear filter** shows every firmware again.
+
 ## Switching the device
 
 The setting **Device to start with** is fixed once the game runs, but the board can switch any time: tap the

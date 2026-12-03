@@ -185,6 +185,28 @@ describe("the devices", () => {
   });
 });
 
+describe("the firmware window's filter (E-030)", () => {
+  it("matches the filter anywhere in the name, spaces left out on both sides, in any case", async () => {
+    // @ts-expect-error: a plain module of the game's UIs
+    const { nameMatches } = await import("../games/fm1-synth/assets/catalog.js");
+    // Klaus's examples
+    for (const name of ["ABC Firmware", "FirmABCware", "Firm A B C Ware"]) expect(nameMatches(name, "ABC")).toBe(true);
+    // upper and lower case alike, on either side; spaces in the filter count for nothing either
+    expect(nameMatches("Firm a b c Ware", "Abc")).toBe(true);
+    expect(nameMatches("abc firmware", "ABC")).toBe(true);
+    expect(nameMatches("FirmABCware", " a b\tc ")).toBe(true);
+    expect(nameMatches("Felucca [Salt]", "CA[S")).toBe(true);
+    // no match: the letters in another order, or not all of them in a row
+    expect(nameMatches("ABC Firmware", "ACB")).toBe(false);
+    expect(nameMatches("A-B-C", "ABC")).toBe(false);
+    expect(nameMatches("Felucca", "Fellucca")).toBe(false);
+    // an empty filter (or spaces only) matches every name, an empty one too
+    for (const f of ["", "   ", undefined]) expect(nameMatches("Felucca", f)).toBe(true);
+    expect(nameMatches("", "")).toBe(true);
+    expect(nameMatches("", "a")).toBe(false);
+  });
+});
+
 describe("firmwares whose packages are gone (E-016)", () => {
   // A made-up web: what each URL answers; a URL not listed gets no answer (as without internet).
   const web: Record<string, number | object> = {
