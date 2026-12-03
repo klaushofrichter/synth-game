@@ -334,3 +334,17 @@ Records are history: an older record is not edited when a newer one changes it. 
   or 30 seconds' wait between, 15 minutes in all). Only this setup is retried, never a check. The step keeps the job's
   existing conditions and order; no new cache. No game change, so no new version. *Implementation (Claude):*
   `.github/workflows/checks.yml`.
+
+## Review of the firmware window's filter (3 Dec 2026)
+
+- **E-033 · 2026-12-03 · Claude** — **Clear filter keeps a real keyboard in the field; the list's final mark belongs
+  to the device it shows.** Two findings of a review of E-030 and E-031. (1) A tap or click on *Clear filter* took the
+  focus from the field, as a button does; in Chrome the focus then ends on the page (the button turns disabled), so a
+  real keyboard typed nowhere until the field was tapped again. *Clear filter* now keeps the focus where it is, as the
+  window's own keys do (E-030: "A real keyboard types into the field too"). (2) `.fs-sheet`'s `data-checked` (E-031)
+  stayed `"1"` from the last device while the window switched to another whose list was still on its way, so a check
+  waiting for it could count the old list. It is now cleared whenever the window turns to a device, and set again once
+  that device's packages have all been asked. The catalog itself records that (`settled`, beside `checked`), instead of
+  the board writing it into the catalog. Nothing else changes.
+  *Implementation (Claude):* `games/fm1-synth/board.js`, `games/fm1-synth/assets/catalog.js`. *Check:*
+  `tests/ui.test.ts` ("marks the window's list final per device…"; fails before the change on the stale mark).

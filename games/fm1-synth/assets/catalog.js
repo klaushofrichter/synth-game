@@ -10,7 +10,7 @@ export const noFavorites = () => Object.fromEntries(DEVICES.map((d) => [d.id, []
 /** Each device's list of ids, from whatever was kept (the table's game data, a phone's browser). */
 export const cleanLists = (v) => Object.fromEntries(DEVICES.map(({ id: d }) => [d, Array.isArray(v?.[d]) ? v[d].filter((x) => typeof x === "string") : []]));
 
-const catalogs = new Map(); // device -> Promise<{ device, default, firmwares, byId, gone, checked, check }>
+const catalogs = new Map(); // device -> Promise<{ device, default, firmwares, byId, gone, checked, settled, check }>
 const loaded = new Map(); // device -> the catalog, once it is here
 
 /** A device's catalog, fetched once per page (again after a failure). */
@@ -36,9 +36,9 @@ export function loadCatalog(assetUrl, device) {
 /**
  * Every firmware's package is asked about once per page, in the background, the device's first firmware first (E-016):
  * `cat.check(id)` says how one stands ("ok", "gone", "unknown"), `cat.gone` holds those that cannot be had, and
- * `cat.checked` settles when all are asked. Gone: its site says the package is not there, or its site gives this
- * browser no answer while others do (a site that refuses other pages' downloads, CORS). Without any answer (no
- * internet) every firmware stays listed.
+ * `cat.checked` settles (and `cat.settled` is true) when all are asked. Gone: its site says the package is not there,
+ * or its site gives this browser no answer while others do (a site that refuses other pages' downloads, CORS). Without
+ * any answer (no internet) every firmware stays listed.
  */
 function startChecks(cat) {
   const answers = new Map(); // id -> Promise<"ok" | "gone" | "unknown">
@@ -57,6 +57,7 @@ function startChecks(cat) {
     waiting.get(f.id)(a);
   }).then(() => {
     if (answered) for (const id of noAnswer) cat.gone.add(id);
+    cat.settled = true; // (the list is final: the board's window says so, E-031)
   });
 }
 
