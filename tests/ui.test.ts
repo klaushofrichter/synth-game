@@ -541,6 +541,26 @@ describe("the board", () => {
     expect(JSON.stringify(t.state())).not.toMatch(/filter/i);
   });
 
+  it("marks the window's list final per device, and Clear filter leaves the focus in the field (E-031, E-034)", async () => {
+    // the SMK-37's list is slow to come: until it is here the window must not say the FM-1's list was final
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", (url: string, init?: { method?: string }) => (url.endsWith("firmwares-smk37.json") ? slow.then(() => fakeFetch(url, init)) : fakeFetch(url, init)));
+    const t = await table();
+    await until(() => synth()?.plays.length);
+    t.inst.openPicker();
+    await until(() => t.$(".fs-sheet").dataset.checked === "1");
+    t.$(".fs-tab[data-device=smk37]").click();
+    expect(t.$(".fs-sheet").dataset.checked).toBe("");
+    release();
+    await until(() => t.$(".fs-sheet-title").textContent === "Firmwares for the SMK-37");
+    await until(() => t.$(".fs-sheet").dataset.checked === "1");
+    // a press on Clear filter does not take the focus from the field (a real keyboard types on after it)
+    const press = new (page as any).MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    t.$(".fs-clear").dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+  });
+
   it("follows the phone: another firmware, another device", async () => {
     const t = await table();
     await until(() => synth()?.plays.length);
