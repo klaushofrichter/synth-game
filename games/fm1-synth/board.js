@@ -2,7 +2,7 @@
 // how it runs, a firmware picker) and the platform's seat plate below. The emulator runs only on the table's own board
 // for the player sitting at it (E-002); a remote board (a watcher) shows the bar and a note instead.
 import { esc, html, seatPlates, useStyles } from "/shared/board-kit.js";
-import { DEVICES, cleanLists, deviceName, loadCatalog as fetchCatalog, loadedCatalog, orderedIds } from "/games/fm1-synth/assets/catalog.js";
+import { DEVICES, cleanLists, deviceName, loadCatalog as fetchCatalog, loadedCatalog, nameMatches, orderedIds } from "/games/fm1-synth/assets/catalog.js";
 
 const ID = "fm1-synth";
 const CLOCKS = [60, 80, 100, 120, 160, 200, 240];
@@ -79,6 +79,14 @@ export function parseRatings(v) {
   return { favorites, unliked };
 }
 const FIRMWARE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/; // (as the rules' ID)
+/** The firmware window's filter (E-030): at most this many characters, typed on the window's own keyboard's keys. */
+const FILTER_MAX = 40;
+const FILTER_KEYS = [[..."1234567890"], [..."QWERTYUIOP"], [..."ASDFGHJKL-"], [..."ZXCVBNM"]];
+const filterKeys = () =>
+  FILTER_KEYS.map((r) => `<div class="fs-keys-row">${r.map((k) => `<button class="fs-key" type="button" data-key="${k}">${k}</button>`).join("")}</div>`).join("") +
+  `<div class="fs-keys-row"><button class="fs-key fs-key-space" type="button" data-key=" ">space</button>` +
+  `<button class="fs-key fs-key-wide" type="button" data-back aria-label="Delete the last character">⌫</button>` +
+  `<button class="fs-key fs-key-wide fs-key-done" type="button" data-done>Done</button></div>`;
 
 const ratingsText = ({ favorites, unliked }) => {
   const n = (lists) => DEVICES.reduce((a, d) => a + lists[d.id].length, 0);
@@ -108,12 +116,15 @@ export function mount(root, ctx) {
       <div class="fs-picker" hidden>
         <div class="fs-sheet">
           <div class="fs-sheet-head"><div><div class="fs-sheet-title"></div><div class="fs-sheet-sub muted">Tap one to play it. It is downloaded from its author's site. Starred ones come first, the ones with a down arrow last.</div><div class="fs-file-note muted" hidden></div></div>
+            <div class="fs-filter-box"><label class="fs-filter"><input class="fs-filter-input" type="text" inputmode="none" autocomplete="off" spellcheck="false" maxlength="${FILTER_MAX}" placeholder="Filter names" aria-label="Filter the firmware names"><span class="fs-hits muted"></span></label>
+              <button class="fs-btn fs-clear" type="button">Clear filter</button></div>
             <div class="fs-tabs" role="tablist">${DEVICES.map((d) => `<button class="fs-tab" type="button" role="tab" data-device="${d.id}">${d.name}</button>`).join("")}</div>
             <div class="fs-sheet-btns"><button class="fs-btn fs-save" type="button" title="Save the stars and down arrows to a file">Save</button>
               <button class="fs-btn fs-load" type="button" title="Load the stars and down arrows from a saved file">Load</button>
               <button class="fs-btn fs-close" type="button" aria-label="Close">Close</button></div>
             <input class="fs-file" type="file" accept=".json,application/json" hidden></div>
           <div class="fs-body"><div class="fs-list"></div><div class="fs-scroll" hidden><div class="fs-thumb"></div></div></div>
+          <div class="fs-keys" hidden>${filterKeys()}</div>
         </div>
       </div>
     </div>
@@ -291,15 +302,25 @@ export function mount(root, ctx) {
     if (device !== shown()) return; // another tab was tapped meanwhile
     if (!redrawn.has(device)) {
       redrawn.add(device);
-      catalog.checked.then(() => !picker.hidden && shown() === device && renderPicker());
+      catalog.checked.then(() => {
+        catalog.settled = true;
+        if (!picker.hidden && shown() === device) renderPicker();
+      });
     }
+    // the list is final once every package has been asked (E-016): says so for the browser check (E-031)
+    $(".fs-sheet").dataset.checked = catalog.settled ? "1" : "";
     const here = device === view?.device;
     // the order is taken when the window opens on a device, so a star does not move the card under the finger
     if (pickerOrder?.device !== device) pickerOrder = { device, ids: orderedIds(catalog, view?.favorites?.[device], view?.unliked?.[device]) };
     const stars = new Set(view?.favorites?.[device] ?? []);
     const downs = new Set(view?.unliked?.[device] ?? []);
-    const firmwares = pickerOrder.ids.filter((id) => !catalog.gone.has(id)).map((id) => catalog.byId.get(id));
-    $(".fs-sheet-title").textContent = `Firmwares for the ${deviceName(device)} (${firmwares.length})`;
+    const all = pickerOrder.ids.filter((id) => !catalog.gone.has(id)).map((id) => catalog.byId.get(id));
+    // the filter (E-030): the names that match it, and how many of all
+    const query = filter.value;
+    const firmwares = all.filter((f) => nameMatches(f.name, query));
+    $(".fs-sheet-title").textContent = `Firmwares for the ${deviceName(device)}`;
+    $(".fs-hits").textContent = `${firmwares.length} of ${all.length}`;
+    $(".fs-clear").disabled = !query;
     const rows = firmwares
       .map((f) => {
         const on = stars.has(f.id);
@@ -310,7 +331,7 @@ export function mount(root, ctx) {
         <div class="fs-card-by muted">${esc([f.author, f.version].filter(Boolean).join(" · "))}</div>
         <div class="fs-card-about">${gone ? "Can't be downloaded right now. Tap to try again." : esc(f.about ?? "")}</div></div>`;
       })
-      .join("");
+      .join("") || (all.length ? `<div class="fs-empty muted">No firmware matches “${esc(query)}”.</div>` : "");
     const list = $(".fs-list");
     if (rows !== pickerRows) list.innerHTML = pickerRows = rows;
     scroller.update();
@@ -322,6 +343,28 @@ export function mount(root, ctx) {
     pickerOrder = null;
     $(".fs-list").scrollTop = 0;
   }
+
+  // The filter (E-030): the board's own, not the table's; it stays while this board runs, for both devices' lists,
+  // until it is cleared. Typed on the window's keyboard (the board has none), or on a real one.
+  const filter = $(".fs-filter-input");
+  const keys = $(".fs-keys");
+  const showKeys = (on) => {
+    if (keys.hidden === !on) return;
+    keys.hidden = !on;
+    box.classList.toggle("fs-typing", on);
+    scroller.update();
+  };
+  /** The filter changed: the list again, from its top. */
+  const filtered = () => {
+    $(".fs-list").scrollTop = 0;
+    renderPicker();
+  };
+  const setFilter = (text) => {
+    const v = Array.from(text).slice(0, FILTER_MAX).join("");
+    if (v === filter.value) return;
+    filter.value = v;
+    filtered();
+  };
 
   async function openPicker() {
     if (!plays()) return;
@@ -387,9 +430,30 @@ export function mount(root, ctx) {
 
   const scroller = dragScroll($(".fs-list"), $(".fs-scroll"), () => (box.classList.contains("fs-north") ? -1 : 1));
   $(".fs-pick").addEventListener("click", openPicker);
-  $(".fs-close").addEventListener("click", () => (picker.hidden = true));
+  const closePicker = () => {
+    picker.hidden = true;
+    showKeys(false);
+  };
+  $(".fs-close").addEventListener("click", closePicker);
   picker.addEventListener("click", (e) => {
-    if (e.target === picker) picker.hidden = true;
+    if (e.target === picker) closePicker();
+  });
+  // a tap on the field opens the window's keyboard; a real keyboard types into the field as well
+  filter.addEventListener("pointerdown", () => showKeys(true));
+  filter.addEventListener("focus", () => showKeys(true));
+  filter.addEventListener("input", filtered);
+  filter.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === "Escape") showKeys(false);
+  });
+  $(".fs-clear").addEventListener("click", () => setFilter(""));
+  // keys don't take the focus (a real keyboard carries on in the field)
+  keys.addEventListener("mousedown", (e) => e.preventDefault());
+  keys.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.key !== undefined) setFilter(filter.value + b.dataset.key);
+    else if (b.dataset.back !== undefined) setFilter(Array.from(filter.value).slice(0, -1).join(""));
+    else if (b.dataset.done !== undefined) (showKeys(false), filter.blur());
   });
   // A tab switches the board to that device at once, on its first firmware, as the phone's buttons do (E-011); the
   // window stays open on that device's list, to pick another.
@@ -415,7 +479,7 @@ export function mount(root, ctx) {
       await ctx.act(playerSeat(), star.classList.contains("fs-star") ? "star" : "unlike", { device, id: card.dataset.id, on: star.getAttribute("aria-pressed") !== "true" });
       return;
     }
-    picker.hidden = true;
+    closePicker();
     const f = catalog.byId.get(card.dataset.id);
     if (!f) return;
     if (f.id === view?.firmware && device === view?.device) {
