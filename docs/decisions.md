@@ -11,6 +11,7 @@ Records are history: an older record is not edited when a newer one changes it. 
 | Earlier | Changed by | What changed |
 | --- | --- | --- |
 | E-006 | E-011 | The firmware window's device tabs switch the board at once |
+| E-032 | E-033 | The apt retry of the browser's system packages: dpkg's lock waited for 2 minutes, not 5; dpkg finishes an ended try's work before a retry; no wait after the last try; a 20-minute step |
 
 - **E-001 · 2026-11-12 · Klaus** — The emulated FM-1 and SMK-37 become one game for Game Table, in this repository's
   `games/` folder (an extra game repository, like extra-games): one player, sitting at the table on South, no AI
@@ -322,3 +323,44 @@ Records are history: an older record is not edited when a newer one changes it. 
   the list drawn again; the check waits for that (up to 2 minutes) instead of guessing from a quiet count. No retry,
   no wider timeout on the list itself.
   *Implementation (Claude):* `games/fm1-synth/board.js` (`renderPicker`), `scripts/e2e/fm1_synth.py` (`check_filter`).
+
+- **E-032 · 2026-12-03 · Claude** — **The browser's system packages from apt are retried, as games-service's (D-363,
+  D-375).** GitHub runners' Ubuntu mirrors sometimes time out while Playwright installs the browser's system packages,
+  failing the e2e job in its setup before any check runs (it happened on another game repository's release PR). Now the
+  e2e job installs the browser (`python -m playwright install chromium`, from Playwright's CDN) and its system libraries
+  and fonts (`python -m playwright install-deps chromium`, from apt) in two steps, and only the second is retried: the
+  step "Chromium's system dependencies" writes `/etc/apt/apt.conf.d/80-ci-retries` (`Acquire::Retries "5"`, http and
+  https `Timeout "30"`, `DPkg::Lock::Timeout "300"`, so apt tries each file again and waits for dpkg's lock, which an
+  earlier attempt's apt-get can still hold) and runs the install up to three times (`timeout 270` each, a warning and 15
+  or 30 seconds' wait between, 15 minutes in all). Only this setup is retried, never a check. The step keeps the job's
+  existing conditions and order; no new cache. No game change, so no new version. *Implementation (Claude):*
+  `.github/workflows/checks.yml`.
+
+- **E-033 · 2026-12-03 · Claude** — **The apt retry of the browser's system packages, hardened (E-032).** A review of
+  E-032's step "Chromium's system dependencies" found: apt waited up to 300 s for dpkg's lock, longer than a try
+  (`timeout 270`), so a try waiting for the lock of the try before it could never succeed; a try ended mid-install left
+  dpkg interrupted, which apt refuses until `dpkg --configure -a`; the loop also waited after its last try; it always
+  used `sudo`, though a job on a self-hosted runner can run as root; and the `e2e` job's cap was below the step's worst
+  case. Now apt waits at most 120 s for the lock (`DPkg::Lock::Timeout "120"`); each try is `timeout -k 10 270` (killed
+  10 s after its SIGTERM); before the second and third try the step waits 15, then 30 s and, as root, runs
+  `dpkg --configure -a` and `apt-get -f install -y` (within `timeout -k 5 90`, failures ignored), so dpkg finishes what
+  an ended try left, and the apt-get that try started as root, which `timeout` cannot end, is bounded by apt's own
+  30-second time-outs while the next try waits for its lock; `sudo` is used only when not root
+  (`SUDO=$([ "$(id -u)" = 0 ] || echo sudo)`). The worst case is 3 × 280 s + 45 s + 2 × 95 s, about 18 minutes: the
+  step's cap goes from 15 to 20 minutes and the `e2e` job's from 15 to 50, enough for the setup, the browser, this step
+  and the browser checks with their own caps. Only this setup is retried, never a check. No game change, so no new
+  version. *Implementation (Claude):* `.github/workflows/checks.yml`.
+
+## Review of the firmware window's filter (3 Dec 2026)
+
+- **E-034 · 2026-12-03 · Claude** — **Clear filter keeps a real keyboard in the field; the list's final mark belongs
+  to the device it shows.** Two findings of a review of E-030 and E-031. (1) A tap or click on *Clear filter* took the
+  focus from the field, as a button does; in Chrome the focus then ends on the page (the button turns disabled), so a
+  real keyboard typed nowhere until the field was tapped again. *Clear filter* now keeps the focus where it is, as the
+  window's own keys do (E-030: "A real keyboard types into the field too"). (2) `.fs-sheet`'s `data-checked` (E-031)
+  stayed `"1"` from the last device while the window switched to another whose list was still on its way, so a check
+  waiting for it could count the old list. It is now cleared whenever the window turns to a device, and set again once
+  that device's packages have all been asked. The catalog itself records that (`settled`, beside `checked`), instead of
+  the board writing it into the catalog. Nothing else changes.
+  *Implementation (Claude):* `games/fm1-synth/board.js`, `games/fm1-synth/assets/catalog.js`. *Check:*
+  `tests/ui.test.ts` ("marks the window's list final per device…"; fails before the change on the stale mark).

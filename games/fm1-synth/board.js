@@ -302,10 +302,7 @@ export function mount(root, ctx) {
     if (device !== shown()) return; // another tab was tapped meanwhile
     if (!redrawn.has(device)) {
       redrawn.add(device);
-      catalog.checked.then(() => {
-        catalog.settled = true;
-        if (!picker.hidden && shown() === device) renderPicker();
-      });
+      catalog.checked.then(() => !picker.hidden && shown() === device && renderPicker());
     }
     // the list is final once every package has been asked (E-016): says so for the browser check (E-031)
     $(".fs-sheet").dataset.checked = catalog.settled ? "1" : "";
@@ -341,6 +338,7 @@ export function mount(root, ctx) {
   function showDevice(device) {
     pickerDevice = device;
     pickerOrder = null;
+    $(".fs-sheet").dataset.checked = ""; // (until this device's list is drawn: not the last device's mark)
     $(".fs-list").scrollTop = 0;
   }
 
@@ -446,8 +444,8 @@ export function mount(root, ctx) {
     if (e.key === "Enter" || e.key === "Escape") showKeys(false);
   });
   $(".fs-clear").addEventListener("click", () => setFilter(""));
-  // keys don't take the focus (a real keyboard carries on in the field)
-  keys.addEventListener("mousedown", (e) => e.preventDefault());
+  // keys and Clear filter don't take the focus (a real keyboard carries on in the field)
+  for (const el of [keys, $(".fs-clear")]) el.addEventListener("mousedown", (e) => e.preventDefault());
   keys.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
