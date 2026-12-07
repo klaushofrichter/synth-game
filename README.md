@@ -5,8 +5,8 @@
 <!-- Static assertion: GitHub publishes no endpoint for alert status. -->
 [![Dependabot](https://img.shields.io/badge/dependabot-enabled-025E8C?logo=dependabot&logoColor=white)](https://github.com/klaushofrichter/synth-game/security/dependabot)
 
-<!-- No release badge: this repo cuts no releases; tables run whatever the production branch holds, and the game's
-     version is in its manifest. No version numbers in this text either: they go stale. -->
+<!-- No release badge: tables run whatever the production branch holds; the GitHub releases (E-035) record what went
+     there, and the game's version is in its manifest. No version numbers in this text either: they go stale. -->
 
 **New to Game Table?** The website shows what it is: [games.skylar.technology](https://games.skylar.technology).
 Questions and answers about getting started, building and changing games, and playing them:
@@ -123,7 +123,7 @@ Upstream (`joakimeriksson/fm1-emu`, branch `master`) is merged into `main` from 
 here so the merges stay simple. After a merge: carry upstream's README changes into `FM1-EMU.md` (its README is that
 file here), rebuild the game's emulator (`tools/build_game.sh`), run the tests, and give the game a new version.
 Upstream's own workflows (its web page, releases and plugin builds) are not carried: this repository publishes only
-the game. See [`CLAUDE.md`](CLAUDE.md) for the steps.
+the game (its own releases are E-035's). See [`CLAUDE.md`](CLAUDE.md) for the steps.
 
 ## Branches and checks
 
@@ -136,6 +136,9 @@ feature branch → PR → main → (PR) → production → tables, at the consol
 `main` or `production` and every push to `production`, and weekly (Mondays) against games-service `main` instead of the
 pinned ref, so a platform change that breaks the game shows up here first. `production` is the branch to protect with
 those checks, since that is what tables run.
+
+Each push to `production` (a merged release PR) makes a GitHub release, `vYYYY.MM.DD.N`, whose notes list the commits
+since the previous release, fm1-emu's apart, and what `release.yml` verified (`scripts/release-notes.sh`, E-035).
 
 ## Licence
 
