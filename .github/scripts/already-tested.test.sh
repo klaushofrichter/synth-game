@@ -219,6 +219,12 @@ echo main > "$WORK/repo/games-service.ref"
 expect "games-service's ref does not resolve: full suite" false "could not be resolved"
 
 base_world
+printf '%s\n# games-service v2026.12.08.1 (its production release), a comment\n' "$GS" > "$WORK/repo/games-service.ref"
+run_gate
+echo main > "$WORK/repo/games-service.ref"
+expect "games-service.ref pins a commit, with a comment: that commit is the setup" true "with games-service $GS"
+
+base_world
 (cd "$WORK/repo" && git commit -q --allow-empty -m moved)
 run_gate
 (cd "$WORK/repo" && git reset -q --hard "$SHA")

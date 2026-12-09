@@ -389,3 +389,33 @@ Records are history: an older record is not edited when a newer one changes it. 
   release PR's head (name and conclusion, or "none found"); when, and by which run. The script runs locally with stub
   values (its header says how). Tested by rendering the notes of the last production merge (release PR #67) against
   the one before it. No release or tag is made by hand. No game change, so no new version.
+
+## A pinned games-service (9 Dec 2026)
+
+- **E-036 · 2026-12-09 · Klaus** — **games-service is pinned to one of its production releases, and a daily workflow
+  proposes the next one.** Klaus approved the CI proposal to cut release time ("do 2-4"). Release PRs reran the full
+  suite partly because the gate's setup (E-028) holds the games-service commit, and `games-service.ref` named
+  games-service's `main`, which moves several times a day: the commit a release PR resolved was rarely the one its
+  feature PR had tested, and even two jobs of one run could resolve different commits. *Implementation (Claude):* the
+  first line of `games-service.ref` is a full commit of a games-service production release, now v2026.12.08.1
+  (`35179005e98380c3a0ac87e7b59238c787a1d82f`); from "#" on, a line is a comment (it names the tag).
+  `scripts/games-service.sh` (local runs and CI) and `.github/scripts/already-tested.sh` read it the same way;
+  `GAMES_SERVICE_REF=<ref>` still overrides it for one run, and the weekly run still tests against games-service `main`.
+  Every run now records that commit as its setup, so a release PR whose tree and pin passed on its feature PR has the
+  same setup. Cluster's condition is unchanged: "already tested" only when all required checks passed on exactly the
+  same code and test setup; anything else runs the full suite. `.github/workflows/games-service-pin.yml` runs daily
+  (04:37 UTC) and by hand: `.github/scripts/games-service-pin.sh` takes games-service's highest GitHub release
+  `vYYYY.MM.DD.N` (games-service makes one for every push to its production branch; other releases, such as its
+  local-table download, are passed over), checks that production contains it, and when it is ahead of the pin pushes the
+  branch `ci/games-service-<tag>` and opens the pull request "ci: games-service <tag>" into `main` with the repository's
+  `GITHUB_TOKEN` (contents, pull-requests and actions: write). It never merges, and does nothing when the pin is that
+  commit already or newer, or when a pull request from that branch exists, open or closed. A pull request opened with
+  that token starts no workflow, so the script starts `checks.yml` on the branch (workflow_dispatch); those checks
+  report on the pull request's head under their usual names, and closing and reopening the pull request runs them as a
+  pull request. Its setup is new, so it runs the full suite against the new games-service before a release carries it.
+  Tests: `.github/scripts/games-service-pin.test.sh` (a stub API and a local origin: a newer release, pinned already, a
+  pull request that exists, a newer pin, a release that is not on production, no versioned release, an API error, the
+  old branch pin) and a case in `.github/scripts/already-tested.test.sh` for a pinned commit with a comment; `test` runs
+  both. **Release PRs still run the full suite here (E-028):** `e2e` still downloads firmwares from their authors' sites
+  at run time and records none of them, so `GATE_UNPINNED` stays; the pin removes only the games-service reason.
+  Releases take about 1.5 minutes (8 Dec, run 47959782809), so little is lost. No game change, so no new version.
