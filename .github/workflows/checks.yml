@@ -82,6 +82,9 @@ jobs:
       # The gate's own tests (stub API, local games-service).
       - run: .github/scripts/already-tested.test.sh
         if: steps.gate.outputs.tested != 'true'
+      # The pin's refresh (games-service-pin.yml, E-036) against a stub API.
+      - run: .github/scripts/games-service-pin.test.sh
+        if: steps.gate.outputs.tested != 'true'
       # Rules, bundle, rules for players, and that the committed emulator build is current (tests/assets.test.ts).
       - run: npm test
         if: steps.gate.outputs.tested != 'true'

@@ -27,7 +27,7 @@
 #   GATE_SETUP_VARS          names of variables that change what a run tests (e.g. CI_DEPTH), space separated
 #   GATE_UNPINNED            non-empty: inputs fetched at run time that no run records; never "already tested"
 #   GATE_GAMES_SERVICE_URL   games-service's Git URL, for a game repository; its ref is GAMES_SERVICE_REF or
-#                            games-service.ref; output games_service
+#                            games-service.ref (from "#" on, a comment); output games_service
 #   GATE_INPUTS              further external inputs, one per line: "<name> git <url> <ref>" (a commit) or
 #                            "<name> docker <image>:<tag>" (Docker Hub; the image index's digest); output <name> with
 #                            every character but letters and digits as "_"
@@ -114,7 +114,7 @@ resolve_inputs() {
   local name kind a b v
   inputs=""
   if [ -n "${GATE_GAMES_SERVICE_URL:-}" ]; then
-    v=$(resolve_git "$GATE_GAMES_SERVICE_URL" "${GAMES_SERVICE_REF:-$(tr -d '[:space:]' < games-service.ref 2>/dev/null)}") || v=unresolved
+    v=$(resolve_git "$GATE_GAMES_SERVICE_URL" "${GAMES_SERVICE_REF:-$(sed 's/#.*//' games-service.ref 2>/dev/null | tr -d '[:space:]')}") || v=unresolved
     inputs="games-service $v"$'\n'
   fi
   while read -r name kind a b; do
