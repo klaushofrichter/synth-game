@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Brings games-service (public) into .games-service/: the table host, SDK and test helpers these games are tested
-# against. The ref it checks out is in games-service.ref (a branch, tag or commit), so a games-service change that
-# breaks a game shows up here as a failing check, not on a table.
+# against. The ref it checks out is the first line of games-service.ref ("#" starts a comment): a commit of a games-service
+# production release, moved forward by a pull request from .github/workflows/games-service-pin.yml (E-036). A
+# games-service change that breaks a game shows up as a failing check on that pull request, not on a table.
 #
 #   scripts/games-service.sh               clone or update .games-service to the ref, then npm ci in it
 #   GAMES_SERVICE_REF=main scripts/games-service.sh
@@ -11,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=.games-service
-REF=${GAMES_SERVICE_REF:-$(tr -d '[:space:]' < games-service.ref)}
+REF=${GAMES_SERVICE_REF:-$(sed 's/#.*//' games-service.ref | tr -d '[:space:]')}
 [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "games-service.ref: '$REF' is not a branch, tag or commit" >&2; exit 1; }
 
 if [ -n "${GAMES_SERVICE_DIR:-}" ]; then

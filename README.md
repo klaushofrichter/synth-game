@@ -78,7 +78,7 @@ wasm, its audio worklet and the firmware lists) is committed in `games/fm1-synth
 | --- | --- |
 | `games/fm1-synth/` | The game, as games-service's developer guide describes a game: `manifest.json`, `rules.ts`, `board.js`, `deck.js`, their CSS, `how-to-play.md`, and `assets/` (`synth.js`, the emulator on the board; `emu/`, the built emulator and catalogs). Only `games/` goes to tables. |
 | `tools/build_game.sh`, `scripts/emu-source.mjs` | Build the emulator into the game's assets; what the build is made from, for the test that keeps it current |
-| `games-service.ref` | The games-service branch, tag or commit the game is tested against |
+| `games-service.ref` | The games-service commit (a production release) the game is tested against; a daily pull request from `games-service-pin.yml` moves it to a newer release (E-036) |
 | `scripts/games-service.sh` | Brings games-service into `.games-service/` (git-ignored) for the tests; `npm run setup` runs it |
 | `tests/` | Vitest: the rules on games-service's own runtime (`fm1-synth.test.ts`), the bundle path the console and tables take and the rules for players (`bundle.test.ts`), the committed emulator build (`assets.test.ts`), the board and the phone in a happy-dom page with a stand-in emulator (`ui.test.ts`, `fake-synth.js`) |
 | `scripts/e2e/` | The browser check (Playwright): a real Table Host, the board and a phone, from the lobby to the result, with both devices and the board turned north; uses games-service's e2e helpers |
