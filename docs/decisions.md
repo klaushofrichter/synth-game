@@ -419,3 +419,5 @@ Records are history: an older record is not edited when a newer one changes it. 
   both. **Release PRs still run the full suite here (E-028):** `e2e` still downloads firmwares from their authors' sites
   at run time and records none of them, so `GATE_UNPINNED` stays; the pin removes only the games-service reason.
   Releases take about 1.5 minutes (8 Dec, run 47959782809), so little is lost. No game change, so no new version.
+
+- **E-037 · 2026-12-28 · Klaus** — **The game brings its own poster for the table's new lobby** (games-service D-509): a wide picture for the lobby facing north or south, a square one for east or west, a small one for its card, and a line, in the manifest's `poster`. Klaus: "we want the games to provide their own artwork as part of the manifest". Made with Higgsfield from a description of the game's own world; in `assets/lobby/`. A table without the new lobby ignores them.
