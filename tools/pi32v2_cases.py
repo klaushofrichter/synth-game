@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Replay pi32v2-isa's CC0 FM-1 captures on the fallback decoder (Python 3.11+).
+"""Replay pi32v2-isa's CC0 FM-1 captures on the table, corpus and raw decoders (Python 3.11+).
 
 With the checkout at gen_pi32v2.REV:
     python3 tools/pi32v2_cases.py ../pi32v2-isa > /tmp/fm1.cases
     FM1_CASES=/tmp/fm1.cases cargo test -p fm1-core --test pi32v2 -- --nocapture
 
-The small checked-in fixtures are selected lines of this output. No vendor
+pi32v2.cases and pi32v2-corpus.cases contain selected lines of this output. No vendor
 tools, generated expectations or Python imports from the checkout are needed.
 """
 import json
@@ -66,6 +66,11 @@ def records(hw, table):
                 if "pair_b" in r:
                     p = r["pair_b"]
                     addrs.append(regs[p["b"]] + p["n"])
+                if name in {"rmw.shl3.r", "rmw.shl3.i", "rmw.and.invr"}:
+                    # Include the target even for a write of the old value.
+                    v = r["values"]
+                    offset = (v["n"] ^ 32) - 32
+                    addrs.append(regs[v["r"]] + 4 * offset)
                 initial = {}
                 for addr in addrs:
                     addr &= ~3
