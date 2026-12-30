@@ -273,6 +273,12 @@ export class Synth {
     this.node?.port.postMessage(m);
   }
 
+  /** The browser lost the picture (short of memory, or away for a while): draw it again, though nothing on it changed. */
+  redraw() {
+    this.ui?.panel_redraw();
+    this.dirty = true;
+  }
+
   /** One animation frame: the panel is drawn again only when something changed (or a knob's turn still shows). */
   draw() {
     if (!this.dirty && !this.turning.some(Boolean)) return;
@@ -297,6 +303,7 @@ export class Synth {
     }
     if (this.board === 1) for (let i = 0; i < 23; i++) ui.panel_set(4, i, this.analog[i]);
     const p = ui.panel_draw();
+    if (!p) return; // nothing on the panel changed, so nothing was drawn: the picture stays (E-038)
     const img = this.image;
     if (!img || img.data.buffer !== mem() || img.data.byteOffset !== p || img.width !== this.W || img.height !== this.H) {
       this.image = new ImageData(new Uint8ClampedArray(mem(), p, this.W * this.H * 4), this.W, this.H);
@@ -413,6 +420,9 @@ export class Synth {
       if (this.board === 1 && p.grab === 400) this.setAnalog(20, PITCH_REST); // the pitch wheel springs back
       this.pointers.delete(e.pointerId);
     };
+    this.onLost = () => { if (document.visibilityState === "visible") this.redraw(); };
+    c.addEventListener("contextrestored", this.onLost);
+    document.addEventListener("visibilitychange", this.onLost);
     c.addEventListener("pointerdown", this.onDown);
     c.addEventListener("pointermove", this.onMove);
     c.addEventListener("pointerup", this.onUp);
@@ -429,6 +439,8 @@ export class Synth {
     this.dead = true;
     cancelAnimationFrame(this.raf);
     const c = this.canvas;
+    c.removeEventListener("contextrestored", this.onLost);
+    document.removeEventListener("visibilitychange", this.onLost);
     c.removeEventListener("pointerdown", this.onDown);
     c.removeEventListener("pointermove", this.onMove);
     c.removeEventListener("pointerup", this.onUp);
