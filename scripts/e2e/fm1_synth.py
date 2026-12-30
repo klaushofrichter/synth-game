@@ -59,10 +59,11 @@ BOOT_SECS = 90  # a download from the author's site, then the boot
 # Where a part of the board sits, to see that facing north turns it in place rather than moving it.
 BOX = """(sel) => { const r = document.querySelector(sel).getBoundingClientRect();
   return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }"""
-# The panel canvas has something drawn on it (not one flat colour).
+# The panel canvas has something drawn on it (not one flat colour), and every pixel of it is solid: the emulator's memory
+# taken for a picture is colourful, too, but has holes (E-038).
 DRAWN = """() => { const c = document.querySelector('.fs-panel'); if (!c || !c.width) return false;
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
-  for (let i = 0; i < d.length; i += 4 * 997) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
+  for (let i = 0; i < d.length; i += 4 * 997) { if (d[i + 3] !== 255) return false; seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); }
   return seen.size > 8; }"""
 
 
