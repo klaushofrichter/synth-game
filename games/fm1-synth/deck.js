@@ -3,7 +3,8 @@
 // brought to the game by the board (E-020). A list this phone kept before that moves to the table once. On a table
 // without game data (an older platform) this phone keeps them between games, as before (E-013).
 import { esc, useStyles } from "/shared/board-kit.js";
-import { DEVICES, cleanLists, deviceName, loadCatalog, noFavorites, orderedIds } from "/games/fm1-synth/assets/catalog.js";
+import { loadCatalog, orderedIds } from "/games/fm1-synth/assets/catalog.js";
+import { DEVICES, cleanLists, deviceName, noFavorites } from "/games/fm1-synth/assets/lists.js";
 
 const STORE = "fm1-synth.favorites";
 const STORE_UNLIKED = "fm1-synth.unliked";

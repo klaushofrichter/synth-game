@@ -2,7 +2,8 @@
 // how it runs, a firmware picker) and the platform's seat plate below. The emulator runs only on the table's own board
 // for the player sitting at it (E-002); a remote board (a watcher) shows the bar and a note instead.
 import { esc, html, seatPlates, useStyles } from "/shared/board-kit.js";
-import { DEVICES, cleanLists, deviceName, loadCatalog as fetchCatalog, loadedCatalog, nameMatches, orderedIds } from "/games/fm1-synth/assets/catalog.js";
+import { loadCatalog as fetchCatalog, loadedCatalog, nameMatches, orderedIds } from "/games/fm1-synth/assets/catalog.js";
+import { DEVICES, cleanLists, deviceName } from "/games/fm1-synth/assets/lists.js";
 
 const ID = "fm1-synth";
 const CLOCKS = [60, 80, 100, 120, 160, 200, 240];
@@ -72,14 +73,12 @@ function rateButtons(prefix, on, down) {
 export function parseRatings(v) {
   const src = v && typeof v === "object" && !Array.isArray(v) ? (v.favorites || v.unliked ? v : v.data) : null;
   if (!src || typeof src !== "object" || (!src.favorites && !src.unliked)) return null;
-  // as the rules keep them (rules.ts, "ratings"): firmware ids only, each once, a starred one not also down
-  const ok = (lists) => Object.fromEntries(Object.entries(cleanLists(lists)).map(([d, ids]) => [d, [...new Set(ids.filter((id) => FIRMWARE_ID.test(id)))]]));
-  const favorites = ok(src.favorites), unliked = ok(src.unliked);
+  // as the rules keep them (rules.ts, "ratings"): a starred one is not also down
+  const favorites = cleanLists(src.favorites), unliked = cleanLists(src.unliked);
   for (const d of DEVICES) unliked[d.id] = unliked[d.id].filter((id) => !favorites[d.id].includes(id));
   return { favorites, unliked };
 }
 const TRY_AGAIN = ". Pick another firmware, or tap it again to try once more.";
-const FIRMWARE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/; // (as the rules' ID)
 /** The firmware window's filter (E-030): at most this many characters, typed on the window's own keyboard's keys. */
 const FILTER_MAX = 40;
 const FILTER_KEYS = [[..."1234567890"], [..."QWERTYUIOP"], [..."ASDFGHJKL-"], [..."ZXCVBNM"]];
@@ -159,7 +158,8 @@ export function mount(root, ctx) {
   let aspect = 1280 / 820;
   let dead = false;
 
-  const playerSeat = () => (view ? view.seat : null);
+  /** A move for the player at the table. */
+  const act = (name, payload) => ctx.act(view.seat, name, payload);
   /** This board plays the synth: the table's own board, for the player sitting at the table (controlSeats). */
   const plays = () => !!info && view && info.controlSeats?.includes(view.seat);
 
@@ -181,7 +181,7 @@ export function mount(root, ctx) {
     reported = key;
     unsent = null;
     const st = { state, text, choice: view.choice };
-    ctx.act(playerSeat(), "status", st).then((r) => {
+    act("status", st).then((r) => {
       if (r?.ok || reported !== key) return;
       reported = "";
       unsent = st;
@@ -202,7 +202,7 @@ export function mount(root, ctx) {
       if (late()) return;
       if (answer === "gone" || (skipped.length && answer !== "ok")) continue;
       autoChoice = choice + 1;
-      const r = await ctx.act(playerSeat(), "firmware", { id: f.id, name: f.name, device: c.device });
+      const r = await act("firmware", { id: f.id, name: f.name, device: c.device });
       if (r?.ok || late()) return;
       // the table did not take it (no connection just then): asked again with the next update, or left to the player
       if (!view.firmware) return void (defaultAsked = -1);
@@ -391,7 +391,7 @@ export function mount(root, ctx) {
   /** Switch the board to the other device, on that device's first firmware (the rules ask the board to name it). */
   function setDevice(device) {
     if (!plays() || !view || view.done || device === view.device || !DEVICES.some((d) => d.id === device)) return;
-    ctx.act(playerSeat(), "device", { device });
+    act("device", { device });
   }
 
   // The stars and unlikes are the table's (E-020): kept in its game data between games, shared by everyone who plays
@@ -412,7 +412,7 @@ export function mount(root, ctx) {
         const list = cleanLists(await ctx.store.get("favorites"));
         const unliked = cleanLists(await ctx.store.get("unliked"));
         tableHas = { favorites: JSON.stringify(list), unliked: JSON.stringify(unliked) }; // what the table has, as read
-        const r = await ctx.act(playerSeat(), "favorites", { list, unliked, shared: true });
+        const r = await act("favorites", { list, unliked, shared: true });
         if (!r?.ok) tableAsked = false;
       } catch {
         tableAsked = false;
@@ -488,7 +488,7 @@ export function mount(root, ctx) {
     if (star) {
       // a star or an unlike, on or off; the window stays open
       if (!view || view.done) return;
-      await ctx.act(playerSeat(), star.classList.contains("fs-star") ? "star" : "unlike", { device, id: card.dataset.id, on: star.getAttribute("aria-pressed") !== "true" });
+      await act(star.classList.contains("fs-star") ? "star" : "unlike", { device, id: card.dataset.id, on: star.getAttribute("aria-pressed") !== "true" });
       return;
     }
     closePicker();
@@ -496,14 +496,14 @@ export function mount(root, ctx) {
     if (!f) return;
     // (the chosen one again: only after it failed, to try once more)
     if (f.id === view?.firmware && device === view?.device && view.status.state !== "error") return;
-    await ctx.act(playerSeat(), "firmware", { id: f.id, name: f.name, device });
+    await act("firmware", { id: f.id, name: f.name, device });
   });
   // The star and the down arrow in the bar rate the firmware that plays; it keeps playing, and the window's list takes
   // the change the next time it opens (E-026).
   $(".fs-rate").addEventListener("click", (e) => {
     const b = e.target.closest(".fs-rate-star, .fs-rate-unlike");
     if (!b || !view?.firmware || view.done) return;
-    ctx.act(playerSeat(), b.classList.contains("fs-rate-star") ? "star" : "unlike", { device: view.device, id: view.firmware, on: b.getAttribute("aria-pressed") !== "true" });
+    act(b.classList.contains("fs-rate-star") ? "star" : "unlike", { device: view.device, id: view.firmware, on: b.getAttribute("aria-pressed") !== "true" });
   });
   // Save and Load: the table's stars and down arrows as a file, and back (E-026). Load replaces them with the file's.
   const fileNote = (text) => {
@@ -539,7 +539,7 @@ export function mount(root, ctx) {
       data = null;
     }
     if (!data) return fileNote(`${f.name} is not a file of saved ratings.`);
-    const r = await ctx.act(playerSeat(), "ratings", { list: data.favorites, unliked: data.unliked });
+    const r = await act("ratings", { list: data.favorites, unliked: data.unliked });
     if (!r?.ok) return fileNote(`${f.name} could not be loaded${r?.reason ? `: ${r.reason}` : ""}.`);
     pickerOrder = null; // (the list in the file's order at once)
     fileNote(`Loaded ${ratingsText(data)} from ${f.name}.`);
