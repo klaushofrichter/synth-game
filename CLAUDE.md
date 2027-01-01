@@ -28,7 +28,8 @@ by Joakim Eriksson: `crates/`, `web/`, `tools/`, `docs/`, … with its README as
 - Merging upstream: `git fetch upstream && git merge upstream/master` on a branch. Upstream's `README.md` is
   `FM1-EMU.md` here: take upstream's README changes into `FM1-EMU.md` and keep this repository's `README.md`
   (`git show upstream/master:README.md > FM1-EMU.md`, then `git checkout --ours README.md`). Upstream's workflows are
-  not carried (`.github/workflows/` holds only `checks.yml`): delete any that a merge brings back. Upstream has a submodule,
+  not carried: `.github/workflows/` holds only this repository's own, `checks.yml`, `release.yml` (E-035) and
+  `games-service-pin.yml` (E-036), and `tests/workflows.test.ts` fails otherwise. Upstream has a `release.yml` too: keep ours. Upstream has a submodule,
   `fm1-sid/` (its `sidplayer.fwsc` is what `fm1-soc`'s tests unpack and boot; CI fails without it): run
   `git submodule update --init` after the merge; `checks.yml`'s `emulator` job checks it out. Compare what the merge
   changed in `web/main.js` with `games/fm1-synth/assets/synth.js`, which is written after it (E-038). Then rebuild the

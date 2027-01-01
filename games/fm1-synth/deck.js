@@ -54,6 +54,7 @@ export function mount(root, ctx) {
 
   let failed = false; // the device's list could not be loaded (asked again in a few seconds)
   let retry = null;
+  let dead = false;
 
   async function load(dev) {
     if (device === dev && !failed) return;
@@ -64,7 +65,7 @@ export function mount(root, ctx) {
       if (device === dev) catalog = c; // (not when another device was chosen meanwhile)
       c.checked.then(draw); // (without the firmwares that are gone, E-016)
     } catch {
-      if (device === dev) {
+      if (device === dev && !dead) {
         failed = true;
         clearTimeout(retry);
         retry = setTimeout(() => view && load(view.device), 5000);
@@ -114,7 +115,8 @@ export function mount(root, ctx) {
       return;
     }
     const b = e.target.closest(".fd-fw");
-    if (!b || !view || view.done || b.dataset.id === view.firmware) return;
+    // (the chosen one again: only after it failed, to try once more, as the status says, E-015)
+    if (!b || !view || view.done || (b.dataset.id === view.firmware && view.status.state !== "error")) return;
     // (the device of the list it came from: the board may have switched while this list was shown)
     ctx.send("firmware", { id: b.dataset.id, name: b.dataset.name, device: catalog.device });
   });
@@ -174,6 +176,7 @@ export function mount(root, ctx) {
       draw();
     },
     destroy() {
+      dead = true;
       clearTimeout(retry);
     },
   };

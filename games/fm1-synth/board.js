@@ -78,6 +78,7 @@ export function parseRatings(v) {
   for (const d of DEVICES) unliked[d.id] = unliked[d.id].filter((id) => !favorites[d.id].includes(id));
   return { favorites, unliked };
 }
+const TRY_AGAIN = ". Pick another firmware, or tap it again to try once more.";
 const FIRMWARE_ID = /^[a-z0-9][a-z0-9-]{0,47}$/; // (as the rules' ID)
 /** The firmware window's filter (E-030): at most this many characters, typed on the window's own keyboard's keys. */
 const FILTER_MAX = 40;
@@ -154,6 +155,7 @@ export function mount(root, ctx) {
   let booted = -1; // the choice the emulator booted (or is booting)
   let bootedMhz = null;
   let reported = ""; // the last status sent, so the same one is not sent twice
+  let unsent = null; // a status the table did not take (no connection just then): sent again with the next update
   let aspect = 1280 / 820;
   let dead = false;
 
@@ -177,7 +179,13 @@ export function mount(root, ctx) {
     const key = `${view.choice}|${state}|${text}`;
     if (key === reported) return;
     reported = key;
-    ctx.act(playerSeat(), "status", { state, text, choice: view.choice });
+    unsent = null;
+    const st = { state, text, choice: view.choice };
+    ctx.act(playerSeat(), "status", st).then((r) => {
+      if (r?.ok || reported !== key) return;
+      reported = "";
+      unsent = st;
+    });
   }
 
   /**
@@ -187,13 +195,18 @@ export function mount(root, ctx) {
    */
   async function chooseFor(c) {
     const choice = view.choice;
+    const late = () => dead || view.choice !== choice; // chosen otherwise meanwhile
     for (const f of [c.byId.get(c.default), ...c.firmwares]) {
       if (!f || unavailable.has(`${c.device}/${f.id}`)) continue;
       const answer = await c.check(f.id);
+      if (late()) return;
       if (answer === "gone" || (skipped.length && answer !== "ok")) continue;
-      if (dead || view.choice !== choice) return; // (chosen otherwise meanwhile)
       autoChoice = choice + 1;
-      return ctx.act(playerSeat(), "firmware", { id: f.id, name: f.name, device: c.device });
+      const r = await ctx.act(playerSeat(), "firmware", { id: f.id, name: f.name, device: c.device });
+      if (r?.ok || late()) return;
+      // the table did not take it (no connection just then): asked again with the next update, or left to the player
+      if (!view.firmware) return void (defaultAsked = -1);
+      return report("error", `${view.firmwareName} can't be downloaded right now${TRY_AGAIN}`);
     }
     report("error", `No firmware for the ${deviceName(c.device)} can be downloaded right now. Check the table's internet connection.`);
   }
@@ -213,7 +226,7 @@ export function mount(root, ctx) {
         skipped.push(view.firmwareName || view.firmware);
         return chooseFor(c);
       }
-      text += ". Pick another firmware, or tap it again to try once more.";
+      text += TRY_AGAIN;
     }
     report(state, text);
   }
@@ -244,6 +257,7 @@ export function mount(root, ctx) {
       applyPrefs();
       return s;
     })();
+    synthLoading.catch(() => (synthLoading = null)); // (Restart loads it again)
     return synthLoading;
   }
 
@@ -365,7 +379,7 @@ export function mount(root, ctx) {
   };
 
   async function openPicker() {
-    if (!plays()) return;
+    if (!plays() || view.done) return;
     showDevice(view.device);
     fileNote("");
     picker.hidden = false;
@@ -480,10 +494,8 @@ export function mount(root, ctx) {
     closePicker();
     const f = catalog.byId.get(card.dataset.id);
     if (!f) return;
-    if (f.id === view?.firmware && device === view?.device) {
-      if (view.status.state === "error") boot(true); // the chosen one again, after it failed: try once more
-      return;
-    }
+    // (the chosen one again: only after it failed, to try once more)
+    if (f.id === view?.firmware && device === view?.device && view.status.state !== "error") return;
     await ctx.act(playerSeat(), "firmware", { id: f.id, name: f.name, device });
   });
   // The star and the down arrow in the bar rate the firmware that plays; it keeps playing, and the window's list takes
@@ -587,15 +599,18 @@ export function mount(root, ctx) {
         away.innerHTML = `<div class="fs-away-box"><div class="fs-away-title">The synth plays on the table's own screen</div>
           <div class="muted">${esc(me?.name ?? "The player")} plays the ${dev} there${v.firmwareName ? `: ${esc(v.firmwareName)}` : ""}. Its sound stays at the table.</div></div>`;
         // no longer this board's to play: its synth keeps its flash and goes quiet, and boots again if it comes back
-        if (booted !== -1) synth?.flush(true);
+        closePicker();
+        if (booted !== -1) synth?.quiet();
         booted = -1;
         return;
       }
       applyPrefs();
       if (v.done) {
-        synth?.flush(true);
+        closePicker();
+        synth?.quiet();
         return;
       }
+      if (unsent?.choice === v.choice) report(unsent.state, unsent.text);
       loadCatalog(v.device).then((c) => {
         // the first firmware: the device's default, chosen for the player (the phone or the board changes it)
         if (dead || c.device !== view.device) return; // (the device changed while its list loaded)
@@ -665,6 +680,7 @@ function dragScroll(list, bar, turned) {
   });
   list.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (e.pointerType === "mouse" && !e.buttons) return void (drag = null); // (let go outside the list)
     const dy = (e.clientY - drag.y) * drag.k;
     if (!dragged && Math.abs(dy) < MOVE) return;
     if (!dragged) {
