@@ -144,7 +144,8 @@ export default defineGame<State>({
         const device = p.device === undefined ? state.device : (p.device as Device);
         if (!DEVICES.includes(device)) return { reject: "That is not a device of this game" };
         if (!ID.test(id)) return { reject: "That is not a firmware of this device" };
-        if (id === state.firmware && device === state.device) return { state };
+        // (the chosen one again: only after it failed, to try once more, E-015)
+        if (id === state.firmware && device === state.device && state.status.state !== "error") return { state };
         const next = choose(state, device, id, text(p.name, 80), ctx);
         return { state: next, events: [{ name: "firmware", data: { id, device, choice: next.choice } }] };
       }

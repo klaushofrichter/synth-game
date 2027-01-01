@@ -6,6 +6,7 @@ import { fetchPackage } from "./emu/fwsc.js";
 import { SaveStore, packageHash, changedSectors, packSectors } from "./emu/persistence.js";
 
 const NKEY = 37; // SMK-37: keys 0..36, buttons from 37
+const POT_REST = 900; // the FM-1's MASTER knob on a machine just booted (crates/fm1-soc, periph.rs)
 const PITCH_REST = 535, MOD_REST = 629;
 
 /**
@@ -38,7 +39,7 @@ export class Synth {
     this.holds = new Uint8Array(64);
     this.encClicks = new Int32Array(8);
     this.turning = new Uint32Array(9);
-    this.pot = 900;
+    this.pot = POT_REST;
     this.analog = new Uint16Array(23);
     this.analog[20] = PITCH_REST;
     this.analog[21] = MOD_REST;
@@ -70,8 +71,17 @@ export class Synth {
   }
 
   /** The audio graph; a browser may keep it suspended until the board is touched (resume() then). */
-  async audio() {
-    if (this.ac) return;
+  audio() {
+    // (one graph: a firmware picked while it is made waits for it, and one that failed is made again)
+    return (this.graph ??= this.makeGraph().catch((e) => {
+      this.graph = null;
+      this.ac?.close().catch(() => {});
+      this.ac = this.gain = null;
+      throw e;
+    }));
+  }
+
+  async makeGraph() {
     this.ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
     this.gain = this.ac.createGain();
     this.gain.connect(this.ac.destination);
@@ -132,15 +142,18 @@ export class Synth {
       this.packages.set(key, got);
       if (seq !== this.seq || this.dead) return;
       const hash = await packageHash(got.bytes);
+      await this.flush(true);
+      // (read after the flush: on Restart the machine that just stopped may have saved this very firmware's flash, and
+      // a record from before it would boot the old sounds and have every later save refused as out of date)
       let record = null;
       try {
         record = await this.saves.load(hash);
       } catch {}
-      await this.flush(true);
       if (seq !== this.seq || this.dead) return;
       const session = { seq, hash, entry: key, revision: record?.revision ?? 0, sectors: record?.sectors ?? [],
         record: { version: 1, hash, name: entry.name, byo: false, device, package: got.bytes, url: got.url } };
       this.pending = session;
+      this.halted = false;
       this.down.fill(0);
       this.holds.fill(0);
       this.pointers.clear();
@@ -159,7 +172,9 @@ export class Synth {
       this.onStatus("running", `${entry.name} is running`);
     } catch (error) {
       if (seq !== this.seq || this.dead) return;
-      this.node?.port.postMessage({ type: "resume" });
+      // the firmware from before stays quiet: the board names the new one, and no longer shows the old one's screen
+      await this.quiet();
+      if (this.seq !== seq + 1 || this.dead) return;
       this.onStatus("error", error.unavailable ? error.message : `${entry.name}: ${error.message}`, { unavailable: !!error.unavailable });
     } finally {
       this.waiters.delete(seq);
@@ -194,6 +209,7 @@ export class Synth {
         clearTimeout(w.timer);
         w.reject(new Error(m.message));
       } else if (m.seq === this.seq) this.onStatus("error", m.message);
+      if (this.pending?.seq === m.seq) this.pending = null;
       if (m.fatal && this.session?.seq === m.seq) this.session = null;
       return;
     }
@@ -201,12 +217,14 @@ export class Synth {
       const w = this.waiters.get(m.seq);
       if (!w || this.pending?.seq !== m.seq) return;
       this.session = this.pending;
+      this.pending = null;
       this.session.base = m.base;
       this.store(m.flash);
       clearTimeout(w.timer);
       w.resolve();
       this.setBoard(m.board);
       if (m.board === 1) for (let i = 16; i < 22; i++) this.send({ type: "analog", idx: i, value: this.analog[i] });
+      else if (this.pot !== POT_REST) this.send({ type: "pot", value: this.pot }); // (a new machine has its own rest)
       return;
     }
     if (m.type === "snapshot") {
@@ -267,6 +285,14 @@ export class Synth {
     });
     this.waiters.delete(`snap${request}`);
     await s.saving;
+  }
+
+  /** Keep the flash and go quiet, until the next play(); a firmware that is still on its way does not start. */
+  quiet() {
+    this.seq++;
+    if (this.pending) this.send({ type: "cancel-boot" });
+    this.pending = null;
+    return this.flush(true);
   }
 
   send(m) {
@@ -432,9 +458,8 @@ export class Synth {
 
   async destroy() {
     if (this.dead) return;
-    this.seq++;
     try {
-      await this.flush(true);
+      await this.quiet();
     } catch {}
     this.dead = true;
     cancelAnimationFrame(this.raf);
