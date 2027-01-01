@@ -1,14 +1,8 @@
-// What the board and the phone share about the devices and their firmware lists: the devices, each device's catalog
+// What the board and the phone share about the devices' firmwares: each device's catalog
 // (assets/emu/firmwares-<device>.json, made by tools/build_game.sh), which of them can be downloaded now, and the
 // lists' order with the player's stars.
 import { availability, eachLimited } from "./packages.js";
-
-export const DEVICES = [{ id: "fm1", name: "FM-1" }, { id: "smk37", name: "SMK-37" }];
-export const deviceName = (d) => DEVICES.find((x) => x.id === d)?.name ?? String(d);
-/** No stars for any device. */
-export const noFavorites = () => Object.fromEntries(DEVICES.map((d) => [d.id, []]));
-/** Each device's list of ids, from whatever was kept (the table's game data, a phone's browser). */
-export const cleanLists = (v) => Object.fromEntries(DEVICES.map(({ id: d }) => [d, Array.isArray(v?.[d]) ? v[d].filter((x) => typeof x === "string") : []]));
+import { deviceName } from "./lists.js";
 
 const catalogs = new Map(); // device -> Promise<{ device, default, firmwares, byId, gone, checked, settled, check }>
 const loaded = new Map(); // device -> the catalog, once it is here
