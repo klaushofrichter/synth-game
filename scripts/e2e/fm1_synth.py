@@ -29,14 +29,14 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, ".games-service", "scripts", "e2e"))
 from playwright.sync_api import sync_playwright  # noqa: E402
 from common import errors, pick_game, start_table, watch, wait  # noqa: E402
-from game_check import CHECK, TableCheck  # noqa: E402
+from game_check import TableCheck  # noqa: E402
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "e2e-out"
 os.makedirs(OUT, exist_ok=True)
 PORT = 8096
 BASE = f"http://127.0.0.1:{PORT}"
 KEY = "e2ekey"
-T = TableCheck(BASE, KEY, OUT, "fm1-synth", CHECK)
+T = TableCheck(BASE, KEY, OUT, "fm1-synth")
 a, shot, check, phone, problems = T.a, T.shot, T.check, T.phone, T.problems
 # 404s and 5xx from the firmwares' sites: a package that is gone, or a site that is down for a moment (a 503 failed a
 # release check, E-029), or one refused here on purpose, is the game's to handle (E-015, E-016), so the browser's

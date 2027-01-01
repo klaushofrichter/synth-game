@@ -8,11 +8,13 @@ export class Synth {
     this.audible = true;
     this.plays = [];
     this.board = null;
-    this.flushed = false;
+    this.quieted = false;
     this.destroyed = false;
     globalThis.fakeSynth = this;
   }
-  async init() {}
+  async init() {
+    if (globalThis.fakeSynthFails) throw new Error(globalThis.fakeSynthFails);
+  }
   setVolume(volume, muted) {
     this.volume = volume;
     this.muted = muted;
@@ -26,8 +28,8 @@ export class Synth {
   resume() {
     return Promise.resolve();
   }
-  flush() {
-    this.flushed = true;
+  quiet() {
+    this.quieted = true;
   }
   destroy() {
     this.destroyed = true;

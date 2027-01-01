@@ -3,8 +3,8 @@
 // about it: which device, which firmware is chosen (by the player's phone or on the board), how the board says it
 // runs, and when the player is done. No chance and no secrets: every view is the same.
 import { count, defineGame, list, type GameContext, type SeatInfo, type StepInfo, type StepDescription } from "@game-table/sdk";
+import { cleanLists, deviceName, DEVICES as DEVICE_LIST, FIRMWARE_ID, noFavorites, type Device } from "./assets/lists.js";
 
-export type Device = "fm1" | "smk37";
 export type RunState = "idle" | "loading" | "running" | "error";
 
 export interface Played {
@@ -41,15 +41,12 @@ export interface State {
   shared: boolean;
 }
 
-const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
-const DEVICE_NAME: Record<Device, string> = { fm1: "FM-1", smk37: "SMK-37" };
-const DEVICES = Object.keys(DEVICE_NAME) as Device[];
+const DEVICES = DEVICE_LIST.map((d) => d.id);
 const STATES: RunState[] = ["idle", "loading", "running", "error"];
 /** At most this many stars, and as many unlikes, per device (E-026): more than either catalog lists, with room for the
  * ids of firmwares a catalog no longer has (they are kept, should they come back). Both devices' lists of 48-character
  * ids stay under the 48 KB the table keeps an entry. */
 const MAX_FAVORITES = 400;
-const noFavorites = () => Object.fromEntries(DEVICES.map((d) => [d, []])) as unknown as Record<Device, string[]>;
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max) : "");
 
 function choose(state: State, device: Device, id: string, name: string, ctx: GameContext): State {
@@ -71,9 +68,9 @@ function choose(state: State, device: Device, id: string, name: string, ctx: Gam
  */
 function playedText(s: State) {
   const devices = [...new Set(s.played.map((p) => p.device))];
-  if (!s.played.length) return `the ${DEVICE_NAME[s.device]}`;
-  if (devices.length === 1) return `${list(s.played.map((p) => p.name))} on the ${DEVICE_NAME[devices[0]]}`;
-  return list(devices.map((d) => `${list(s.played.filter((p) => p.device === d).map((p) => p.name))} on the ${DEVICE_NAME[d]}`));
+  if (!s.played.length) return `the ${deviceName(s.device)}`;
+  if (devices.length === 1) return `${list(s.played.map((p) => p.name))} on the ${deviceName(devices[0])}`;
+  return list(devices.map((d) => `${list(s.played.filter((p) => p.device === d).map((p) => p.name))} on the ${deviceName(d)}`));
 }
 
 function minutes(s: State) {
@@ -101,7 +98,7 @@ function describeStep(step: StepInfo<State>): StepDescription | null {
   if (step.kind !== "intent" || !step.intent) return null;
   const { name } = step.intent;
   if (name === "firmware") return { text: step.accepted ? `picks ${step.after.firmwareName}` : "tries to pick a firmware" };
-  if (name === "device") return step.accepted ? { text: `switches to the ${DEVICE_NAME[step.after.device]}` } : null;
+  if (name === "device") return step.accepted ? { text: `switches to the ${deviceName(step.after.device)}` } : null;
   if (name === "status") return step.accepted ? { text: `board: ${step.after.status.text || step.after.status.state}` } : null;
   if ((name === "star" || name === "unlike") && step.accepted) {
     const p = step.intent.payload as { id?: string; on?: boolean };
@@ -143,8 +140,9 @@ export default defineGame<State>({
         const id = typeof p.id === "string" ? p.id : "";
         const device = p.device === undefined ? state.device : (p.device as Device);
         if (!DEVICES.includes(device)) return { reject: "That is not a device of this game" };
-        if (!ID.test(id)) return { reject: "That is not a firmware of this device" };
-        if (id === state.firmware && device === state.device) return { state };
+        if (!FIRMWARE_ID.test(id)) return { reject: "That is not a firmware of this device" };
+        // (the chosen one again: only after it failed, to try once more, E-015)
+        if (id === state.firmware && device === state.device && state.status.state !== "error") return { state };
         const next = choose(state, device, id, text(p.name, 80), ctx);
         return { state: next, events: [{ name: "firmware", data: { id, device, choice: next.choice } }] };
       }
@@ -173,7 +171,7 @@ export default defineGame<State>({
         const device = p.device as Device;
         const id = typeof p.id === "string" ? p.id : "";
         if (!DEVICES.includes(device)) return { reject: "That is not a device of this game" };
-        if (!ID.test(id)) return { reject: "That is not a firmware of this device" };
+        if (!FIRMWARE_ID.test(id)) return { reject: "That is not a firmware of this device" };
         const on = p.on === true;
         const star = intent.name === "star";
         // off: only its own list changes; on: it goes to its list and leaves the other
@@ -191,15 +189,14 @@ export default defineGame<State>({
         const merge = p.merge === true && state.shared;
         const tables = p.shared === true && !state.shared; // the table's lists come once, whatever came before
         if (state.favSynced && !merge && !tables) return { state };
-        const ids = (v: unknown) => (Array.isArray(v) ? (v as unknown[]).filter((x): x is string => typeof x === "string" && ID.test(x)) : []);
-        const sent = (p.list ?? {}) as Record<string, unknown>;
-        const sentDown = (p.unliked ?? {}) as Record<string, unknown>;
+        const sent = cleanLists(p.list);
+        const sentDown = cleanLists(p.unliked);
         const favorites = noFavorites();
         const unliked = noFavorites();
         for (const d of DEVICES) {
-          favorites[d] = [...new Set([...state.favorites[d], ...ids(sent[d])])].filter((id) => !state.unliked[d].includes(id)).slice(0, MAX_FAVORITES);
+          favorites[d] = [...new Set([...state.favorites[d], ...sent[d]])].filter((id) => !state.unliked[d].includes(id)).slice(0, MAX_FAVORITES);
           // an unlike from before gives way to a star (here or in the list that came)
-          unliked[d] = [...new Set([...ids(sentDown[d]), ...state.unliked[d]])].filter((id) => !favorites[d].includes(id)).slice(-MAX_FAVORITES);
+          unliked[d] = [...new Set([...sentDown[d], ...state.unliked[d]])].filter((id) => !favorites[d].includes(id)).slice(-MAX_FAVORITES);
         }
         const next = { ...state, favorites, unliked, favSynced: true, shared: state.shared || tables };
         if (JSON.stringify([next.favorites, next.unliked, next.shared]) === JSON.stringify([state.favorites, state.unliked, state.shared]) && state.favSynced) return { state };
@@ -209,14 +206,13 @@ export default defineGame<State>({
         // The stars and unlikes from a saved file (the board's Load, E-026): they replace the game's, and the board
         // writes them to the table. Ids the catalogs do not have (now) are kept; a firmware starred in the file is not
         // also unliked.
-        const ids = (v: unknown) => (Array.isArray(v) ? [...new Set((v as unknown[]).filter((x): x is string => typeof x === "string" && ID.test(x)))] : []);
-        const sent = (p.list ?? {}) as Record<string, unknown>;
-        const sentDown = (p.unliked ?? {}) as Record<string, unknown>;
+        const sent = cleanLists(p.list);
+        const sentDown = cleanLists(p.unliked);
         const favorites = noFavorites();
         const unliked = noFavorites();
         for (const d of DEVICES) {
-          favorites[d] = ids(sent[d]).slice(0, MAX_FAVORITES);
-          unliked[d] = ids(sentDown[d]).filter((id) => !favorites[d].includes(id)).slice(-MAX_FAVORITES);
+          favorites[d] = sent[d].slice(0, MAX_FAVORITES);
+          unliked[d] = sentDown[d].filter((id) => !favorites[d].includes(id)).slice(-MAX_FAVORITES);
         }
         return { state: { ...state, favorites, unliked, favSynced: true } };
       }

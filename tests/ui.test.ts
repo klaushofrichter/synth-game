@@ -74,7 +74,7 @@ function memoryStore(start: Record<string, unknown> = {}) {
   };
 }
 
-async function table({ device = "fm1", local = true, store = undefined as ReturnType<typeof memoryStore> | undefined } = {}) {
+async function table({ device = "fm1", local = true, store = undefined as ReturnType<typeof memoryStore> | undefined, refuse = (): boolean => false } = {}) {
   const { rt } = start(game, 1, { device }, 1, { seats: seats(1) });
   const info = {
     controlSeats: local ? [0] : [],
@@ -93,6 +93,7 @@ async function table({ device = "fm1", local = true, store = undefined as Return
   const ctx = {
     assetUrl: (p: string) => (p === "synth.js" ? FAKE_SYNTH : `/${p}`),
     act: async (seat: number, name: string, payload: unknown) => {
+      if (refuse()) return { ok: false, reason: "not connected" };
       const r = rt.submit(seat, { name, payload } as any, "board");
       refresh();
       return r;
@@ -194,7 +195,74 @@ describe("the board", () => {
     await until(() => t.$(".fs-card[data-id=alpha]"));
     t.$(".fs-card[data-id=alpha]").click();
     await until(() => synth().plays.length === 4);
-    expect(t.state().choice).toBe(3);
+    expect(t.state()).toMatchObject({ choice: 4, status: { state: "loading" } });
+  });
+
+  it("tries the chosen firmware again from the phone, too, once it failed (E-039)", async () => {
+    const t = await table();
+    await until(() => synth()?.plays.length);
+    t.phone("firmware", { id: "beta", name: "Beta" });
+    await until(() => synth().plays.length === 2);
+    synth().status("error", "Beta can't be downloaded from its author's site right now", { unavailable: true });
+    expect(t.state().status.state).toBe("error");
+    t.phone("firmware", { id: "beta", name: "Beta" });
+    await until(() => synth().plays.length === 3);
+    expect(synth().plays[2].id).toBe("beta");
+  });
+
+  it("sends a status again that the table did not take, and asks again for the first firmware (E-039)", async () => {
+    let refuse = 1;
+    const t = await table({ refuse: () => refuse-- > 0 }); // (the first firmware's choice is not taken)
+    await until(() => refuse === 0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t.state().firmware).toBe(null);
+    refuse = 0;
+    t.refresh();
+    await until(() => synth()?.plays.length);
+    expect(t.state().firmware).toBe("alpha");
+    refuse = 1;
+    synth().status("running", "Alpha is running");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t.state().status.state).toBe("loading");
+    refuse = 0;
+    t.refresh();
+    await until(() => t.state().status.state === "running");
+  });
+
+  it("does not blame the firmware chosen meanwhile for the first one's sites (E-039)", async () => {
+    for (const id of ["alpha", "beta", "gamma"]) web[`https://fw.test/${id}.fwsc`] = 404;
+    let answer: () => void = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    vi.stubGlobal("fetch", async (url: string, init?: any) => (url.endsWith("gamma.fwsc") && (await held), fakeFetch(url, init)));
+    const t = await table();
+    await until(() => asked.some((a) => a.includes("beta.fwsc")));
+    t.phone("firmware", { id: "beta", name: "Beta" });
+    await until(() => synth()?.plays.length);
+    answer();
+    synth().status("running", "Beta is running");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(t.state().status).toEqual({ state: "running", text: "Beta is running" });
+  });
+
+  it("loads the emulator again on Restart when it could not be loaded (E-039)", async () => {
+    vi.stubGlobal("fakeSynthFails", "no answer");
+    const t = await table();
+    await until(() => t.state().status.state === "error");
+    expect(t.state().status.text).toBe("The synth could not start: no answer");
+    vi.stubGlobal("fakeSynthFails", "");
+    t.inst.restart();
+    await until(() => synth()?.plays.length);
+  });
+
+  it("closes the firmware window when the session ends (E-039)", async () => {
+    const t = await table();
+    await until(() => synth()?.plays.length);
+    t.inst.openPicker();
+    await until(() => t.$$(".fs-card").length);
+    t.phone("finish", {});
+    expect(t.$(".fs-picker").hidden).toBe(true);
+    t.inst.openPicker();
+    expect(t.$(".fs-picker").hidden).toBe(true);
   });
 
   it("says so when no firmware of the device can be downloaded", async () => {
@@ -599,7 +667,7 @@ describe("the board", () => {
     t.phone("finish", {});
     expect(t.$(".fs-status").textContent).toBe("Done");
     expect((t.$(".fs-actions") as any).hidden).toBe(true);
-    expect(synth().flushed).toBe(true);
+    expect(synth().quieted).toBe(true);
     t.inst.destroy();
     expect(synth().destroyed).toBe(true);
     expect(t.root.querySelector(".fs-root")).toBe(null);
@@ -749,6 +817,12 @@ describe("the phone", () => {
     const n = p.sent.length;
     p.$(".fd-fw[data-id=beta]").click();
     expect(p.sent.length).toBe(n);
+    // but after it failed, to try once more, as the status says (E-039)
+    p.rt.submit(0, { name: "status", payload: { state: "error", text: "tap it again to try once more.", choice: 1 } } as any, "board");
+    p.refresh();
+    p.$(".fd-fw[data-id=beta]").click();
+    expect(p.sent.at(-1)).toEqual({ name: "firmware", payload: { id: "beta", name: "Beta", device: "fm1" } });
+    expect(p.sent.length).toBe(n + 1);
     p.$(".fd-star[data-id=gamma]").click();
     expect(p.sent.at(-1)).toEqual({ name: "star", payload: { device: "fm1", id: "gamma", on: true } });
     await until(() => p.$(".fd-star.starred"));

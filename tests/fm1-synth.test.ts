@@ -1,5 +1,6 @@
 // FM-1 Synth's rules on games-service's own runtime: choosing firmwares, the board's status reports, finishing, the
 // summary, exact replay, a player exchanged mid-game and the player's starred firmwares (E-013).
+import { DEVICES, deviceName, noFavorites } from "../games/fm1-synth/assets/lists.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadGame, replaysExactly, seats, start } from "./harness.ts";
@@ -175,9 +176,7 @@ describe("FM-1 Synth", () => {
 });
 
 describe("the devices", () => {
-  it("are the same in the UIs' shared list (assets/catalog.js) as in the manifest's setting", async () => {
-    // @ts-expect-error: a plain module of the game's UIs
-    const { DEVICES } = await import("../games/fm1-synth/assets/catalog.js");
+  it("are the same in the shared list (assets/lists.js) as in the manifest's setting", async () => {
     const m = JSON.parse(readFileSync(new URL("../games/fm1-synth/manifest.json", import.meta.url), "utf8"));
     const setting = m.settings.find((s: { key: string }) => s.key === "device");
     expect(DEVICES.map((d: { id: string }) => d.id)).toEqual(setting.values);
@@ -365,7 +364,7 @@ describe("the shared catalog module", () => {
 
   it("loads a device's list once per page, again after a failure, and asks about its first firmware first", async () => {
     const mod = "../games/fm1-synth/assets/catalog.js?once"; // (its own copy: an earlier test loaded the FM-1's list)
-    const { loadCatalog, loadedCatalog, deviceName, noFavorites } = await import(mod);
+    const { loadCatalog, loadedCatalog } = await import(mod);
     const asked: string[] = [];
     let fail = true;
     const real = globalThis.fetch;
